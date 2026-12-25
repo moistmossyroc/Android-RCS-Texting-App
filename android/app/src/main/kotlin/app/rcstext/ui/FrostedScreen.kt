@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.graphics.Canvas
 import android.graphics.RenderEffect
+import android.graphics.Rect
 import android.graphics.RenderNode
 import android.graphics.Shader
 import android.view.Gravity
@@ -42,6 +43,8 @@ class FrostedScreen(activity: Activity, private val palette: Palette, toolbar: V
             parent.clipChildren = false
             parent.clipToPadding = false
             if (parent === content) for (index in 0 until parent.indexOfChild(above)) parent.getChildAt(index).apply { outlineProvider = null; translationZ = 1f }
+            // Only open at the top: what is below the list has no background of its own.
+            if (parent === content) above.addOnLayoutChangeListener { view, _, top, _, bottom, _, _, _, _ -> view.clipBounds = Rect(0, -content.height, view.width, bottom - top) }
             above = parent
         }
         setStatusBar(0)

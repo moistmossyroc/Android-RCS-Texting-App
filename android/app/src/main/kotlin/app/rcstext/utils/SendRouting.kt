@@ -17,9 +17,11 @@ const val RCS_PATIENCE_MS = 20_000L
 
 /** How a chat's messages have to go out. Stored by position, so new ones go at the end. */
 enum class SendWay(val label: String, val shortLabel: String) {
-    AUTO("Automatic", ""), RCS("Always RCS, never SMS or MMS", "RCS"), SMS("Always SMS (photos as MMS)", "SMS"), MMS("Always MMS", "MMS");
+    AUTO("Automatic", ""), RCS("Always RCS, never SMS or MMS", "RCS"), SMS("Always SMS (photos as MMS)", "SMS"), MMS("Always MMS", "MMS"),
+    EACH("Separately, to each person", "1:1");
 
     val isByPhone: Boolean get() = this == SMS || this == MMS
+    val isNeverRcs: Boolean get() = isByPhone || this == EACH
 }
 
 /** [isBroken] means a problem was found, not just that connecting takes a moment. [isOffline] is no internet at all. */

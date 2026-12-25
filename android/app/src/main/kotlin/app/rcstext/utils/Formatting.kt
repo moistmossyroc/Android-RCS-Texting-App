@@ -115,8 +115,7 @@ private fun luminance(color: Int): Double {
 private const val ICON_CONTRAST = 3.5
 
 /** [color], moved toward white or black only as far as an icon needs to stand out on [background]. */
-fun visibleOn(color: Int, background: Int): Int {
-    val target = if (luminance(background) < 0.18) -1 else 0xFF000000.toInt()
+fun visibleOn(color: Int, background: Int, target: Int = if (luminance(background) < 0.18) -1 else 0xFF000000.toInt()): Int {
     return (0..10).map { mixColors(color, target, it / 10f) }.first { contrast(it, background) >= ICON_CONTRAST || it == target }
 }
 

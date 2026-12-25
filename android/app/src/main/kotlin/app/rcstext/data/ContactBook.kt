@@ -27,17 +27,19 @@ class ContactBook(private val context: Context) {
     /** False until the contacts have been read, or when we may not read them. Until then nobody counts as unknown. */
     fun isUnknown(addressKey: String): Boolean = byAddress.isNotEmpty() && addressKey.isNotEmpty() && addressKey !in byAddress
 
-    fun refresh(onChanged: () -> Unit) = thread.execute {
-        if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return@execute
+    /** [onRead] comes every time, also when nothing changed or the contacts may not be read. */
+    fun refresh(onRead: () -> Unit = {}, onChanged: () -> Unit) = thread.execute {
+        if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return@execute mainThread.post(onRead).let {}
         val contacts = runCatching(::read).getOrElse { EventLog.addError("reading contacts", it); return@execute }
         // Someone saved twice should get the entry that has a picture.
         val lookup = contacts.sortedBy { it.photoUri.isNotEmpty() }.associateBy { normalizeAddress(it.address) }
         mainThread.post {
-            if (contacts == all) return@post
+            if (contacts == all) return@post onRead()
             all = contacts
             byAddress = lookup
             EventLog.add("contacts: ${contacts.size} numbers, ${contacts.count { it.photoUri.isNotEmpty() }} with a picture")
             onChanged()
+            onRead()
         }
     }
 

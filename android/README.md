@@ -325,6 +325,16 @@ Also: encrypted backup and restore, home computer sync.
 - **Chat Stats** (`StatsCounter`, `BarChart`): counted fresh each time. All-chats numbers leave out locked, blocked and trashed chats.
 - **On This Day**: same date in earlier years, also without locked, blocked and trashed chats.
 
+## New in 0.37
+
+- **App icon colors** (`AppIcon`): one activity-alias and one `drawable/icon_*` each. They are plain vectors, not adaptive icons, because Android always fills the shape behind an adaptive one. Some launchers (Google's) still add a circle of their own.
+- **Quoted messages** (`QuoteCard`): inside the bubble, with a stripe in the color of who wrote it and a small copy of a photo. `BubbleColumn` lets the card be as wide as the bubble and also widen it. A jump ends with `pointOut`.
+- **Group messages separately** (`SendWay.EACH`, `AppSettings.splitsGroups`): `MessageRepository.sendSeparately` puts one message into everyone's own chat. The group keeps the original with the status `SENT_EACH`, still with a `tmp_` id, because Google never knows it.
+- **Color Each Contact** (`ContactColors.kt`, `photoColor`): worked out from the photo or the name, kept in `contact_colors`, looked at again only when that changes. `contactColor` gives the user's own choice first.
+- **Suggest Replies** (`ReplyChips`, `suggestReplies`): ML Kit on the phone, English only, only for a fresh incoming message that isn't a code. A tap writes, never sends.
+- **Emoji styles** (`Typefaces`): another emoji font as fallback behind the letters. Fonts in `assets/emoji`: Noto Emoji (OFL 1.1), Twemoji by Twitter/Mozilla (CC BY 4.0), OpenMoji (CC BY-SA 4.0).
+- Fixed: with frosted bars, messages showed through the reply strip below the list.
+
 ## Source control
 Local git only, started at 0.32. `.gitignore` keeps `test.keystore`, `session.json`, databases and APKs out. Without that key no update installs over
 the app, so keep a second copy of it somewhere else.

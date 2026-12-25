@@ -97,6 +97,12 @@ class Avatars(private val context: Context) {
         return result
     }
 
+    /** A contact's photo as colors, small. Null when it can't be read. */
+    fun pixelsOf(uri: String): IntArray? = runCatching {
+        val small = Bitmap.createScaledBitmap(cache.get(uri) ?: decode(uri).also { cache.put(uri, it) }, 32, 32, true)
+        IntArray(32 * 32).also { small.getPixels(it, 0, 32, 0, 0, 32, 32) }
+    }.getOrNull()
+
     /** For notifications. Null when there is no picture. */
     fun iconFor(contact: Contact): Icon? {
         if (contact.photoUri.isEmpty()) return null

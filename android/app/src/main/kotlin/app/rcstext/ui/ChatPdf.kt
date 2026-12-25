@@ -38,7 +38,7 @@ class ChatPdf(private val context: Context, private val chatName: String) {
             y += 6
             var lastDay = 0L
             var lastSender: String? = null
-            messages.filter { !it.isUnsent }.forEach { message ->
+            messages.filter { it.isInExports }.forEach { message ->
                 val day = Instant.ofEpochMilli(message.sentAt).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
                 if (day != lastDay) {
                     y += 8

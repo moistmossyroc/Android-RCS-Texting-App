@@ -340,8 +340,14 @@ class ChatListActivity : Activity(), MessageRepository.Listener, SwipeTarget {
         app.repository.checkHealth()
         askForSending()
         app.repository.importHistory()
-        app.contacts.refresh { adapter.notifyDataSetChanged() }
+        app.contacts.refresh(onRead = ::colorContacts) { adapter.notifyDataSetChanged() }
         onDataChanged()
+    }
+
+    private fun colorContacts() {
+        if (!app.settings.colorsContacts) return
+        val before = app.settings.version
+        app.repository.load(::findContactColors) { if (before != app.settings.version && hasWindowFocus()) recreate() }
     }
 
     /** Not in onStart: during a back swipe Android already starts this screen while the settings are still in front. */

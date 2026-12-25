@@ -607,7 +607,10 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
 
     private fun quoteOf(messageId: String, conversationId: String): Quote {
         val message = message(messageId)?.takeIf { it.conversationId == conversationId && it.id !in hiddenMessages } ?: return Quote(messageId, "", "Message not here")
-        return Quote(messageId, if (message.isIncoming) message.senderName else "You", message.previewText.take(QUOTED))
+        return Quote(
+            messageId, if (message.isIncoming) message.senderName else "You", message.previewText.take(QUOTED), isMine = !message.isIncoming,
+            picture = message.attachments.firstOrNull { (it.isImage || it.isVideo) && it.isOnPhone },
+        )
     }
 
     private fun simOf(db: SQLiteDatabase, messageId: String): Int = if (messageId.isEmpty()) 0 else

@@ -65,6 +65,7 @@ class SettingsActivity : Activity() {
             settings.quickCompose = it
             app.notifier.showQuickCompose()
         }
+        switch("Suggest Replies", settings.suggestsReplies, "Up to three short answers above the text field. Thought up on this phone, in English only. A tap writes one, it is never sent by itself.") { settings.suggestsReplies = it }
         translationRows(this)
         switch("Mobile Contacts Only", settings.mobileContactsOnly, "When composing a new message, only show mobile contacts.") { settings.mobileContactsOnly = it }
     }

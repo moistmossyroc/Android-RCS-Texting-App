@@ -38,7 +38,7 @@ enum class DarkMode(val label: String) { SYSTEM("Same as Android"), LIGHT("Light
  * Loaded from Android's font files by name, because a custom font chosen on a Samsung phone replaces all the usual
  * families. SYSTEM is that custom font. Stored by position, so new ones go at the end.
  */
-enum class TextFont(val label: String, private val file: String = "", private val variation: String = "") {
+enum class TextFont(val label: String, val file: String = "", val variation: String = "") {
     SYSTEM("Phone's own font"), LIGHT("Roboto Light", "Roboto-Regular", "'wght' 300"), MEDIUM("Roboto Medium", "Roboto-Regular", "'wght' 500"),
     CONDENSED("Roboto Condensed", "Roboto-Regular", "'wdth' 75"), SERIF("Serif", "NotoSerif-Regular"), MONOSPACE("Monospace", "DroidSansMono"),
     REGULAR("Roboto", "Roboto-Regular", "'wght' 400"), SOURCE_SANS("Source Sans", "SourceSansPro-Regular"), HANDWRITTEN("Handwritten", "ComingSoon"),
@@ -527,6 +527,16 @@ class AppSettings(context: Context) {
         get() = stored.getBoolean("only_chosen_sim", true)
         set(value) = stored.edit().putBoolean("only_chosen_sim", value).apply()
     fun sendWay(conversationId: String): SendWay = SendWay.entries[stored.getInt("send_way_$conversationId", 0)]
+    /** SMS and MMS groups. RCS groups stay groups unless one is set to it itself. */
+    var splitsGroups: Boolean
+        get() = stored.getBoolean("split_groups", false)
+        set(value) = stored.edit().putBoolean("split_groups", value).apply()
+    /** What is written to this group goes to everyone in it as a message of their own. */
+    fun sendsSeparately(chat: Conversation): Boolean = chat.isGroup && sendWay(chat.id).let { it == SendWay.EACH || it == SendWay.AUTO && !chat.isRcs && splitsGroups }
+    var suggestsReplies: Boolean
+        get() = stored.getBoolean("smart_reply", false)
+        set(value) = stored.edit().putBoolean("smart_reply", value).apply()
+
     fun setSendWay(conversationId: String, way: SendWay) = stored.edit().putInt("send_way_$conversationId", way.ordinal).apply()
 
     fun chatSim(conversationId: String): Int = stored.getInt("sim_$conversationId", 0)
@@ -575,8 +585,19 @@ class AppSettings(context: Context) {
     private fun bubbleKey(conversationId: String, isIncoming: Boolean) =
         (if (isIncoming) "bubble_received_" else "bubble_sent_") + conversationId
 
+    /** Every chat without a color of its own gets one from the contact's photo or name, see ContactColors.kt. */
+    var colorsContacts: Boolean
+        get() = stored.getBoolean("color_contacts", false)
+        set(value) = stored.edit().putBoolean("color_contacts", value).apply()
+    val foundColors = FoundColors(context) { version++ }
+
+    val typefaces = Typefaces(context)
+    var emojiStyle: EmojiStyle
+        get() = EmojiStyle.entries[stored.getInt("emoji_style", 0)]
+        set(value) = stored.edit().putInt("emoji_style", value.ordinal).apply()
+
     /** 0 means "pick one from the contact's name". */
-    fun contactColor(conversationId: String): Int = stored.getInt("contact_color_$conversationId", 0)
+    fun contactColor(conversationId: String): Int = stored.getInt("contact_color_$conversationId", 0).takeIf { it != 0 } ?: if (colorsContacts) foundColors[conversationId] else 0
     fun setContactColor(conversationId: String, color: Int) =
         stored.edit().putInt("contact_color_$conversationId", color).apply()
 

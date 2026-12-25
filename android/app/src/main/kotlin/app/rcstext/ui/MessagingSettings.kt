@@ -57,6 +57,8 @@ class MmsSettingsActivity : Activity() {
         super.onCreate(savedInstanceState)
         val settings = app.settings
         val page = SettingsPage(this, "MMS")
+        page.section("Groups")
+        page.choice("Group Messages", listOf(false, true), settings.splitsGroups, { if (it) "Separately, to each person" else "One group, as MMS" }, "For SMS and MMS groups. Separately, nobody sees who else got it, and answers come in each person's own chat. One group can differ: tap MMS or RCS next to Send.", shortName = { if (it) "Separately" else "Group MMS" }) { settings.splitsGroups = it }
         page.section("General")
         page.switch("Auto Save", settings.autoSaveSince > 0, "Copy every picture and video you receive from now on to the gallery, also from RCS.") {
             settings.autoSaveSince = if (it) System.currentTimeMillis() else 0

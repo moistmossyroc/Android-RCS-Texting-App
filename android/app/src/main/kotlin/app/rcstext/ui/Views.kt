@@ -117,7 +117,7 @@ fun Activity.setScreen(palette: Palette, toolbar: View, content: ViewGroup, list
     return room
 }
 
-fun AppSettings.typeface(): Typeface = textFont.typeface
+fun AppSettings.typeface(): Typeface = typefaces.of(textFont, emojiStyle)
 
 /** Buttons are icons. Their name shows when one is held, and is read out by screen readers. */
 fun Context.toolbar(palette: Palette, title: CharSequence, vararg actions: BarAction): LinearLayout = row().apply {
@@ -151,10 +151,12 @@ fun Context.searchField(palette: Palette, hintText: String, onTyped: (EditText) 
     setHintTextColor(palette.dimText)
     background = roundedShape(palette.surface, dp(22).toFloat())
     setPadding(dp(16), dp(10), dp(16), dp(10))
-    addTextChangedListener(object : TextWatcher {
-        override fun beforeTextChanged(text: CharSequence, start: Int, count: Int, after: Int) = Unit
-        override fun onTextChanged(text: CharSequence, start: Int, before: Int, count: Int) = Unit
-        override fun afterTextChanged(text: Editable) = onTyped(this@apply)
-    })
+    whenTyped { onTyped(this) }
 }
+
+fun EditText.whenTyped(listener: (Editable) -> Unit) = addTextChangedListener(object : TextWatcher {
+    override fun beforeTextChanged(text: CharSequence, start: Int, count: Int, after: Int) = Unit
+    override fun onTextChanged(text: CharSequence, start: Int, before: Int, count: Int) = Unit
+    override fun afterTextChanged(text: Editable) = listener(text)
+})
 

@@ -43,6 +43,17 @@ fun RecyclerView.slideInNewest(count: Int, rows: MessageAdapter) {
     })
 }
 
+/** Shows which row a jump was about. Call it after scrolling there. */
+fun RecyclerView.pointOut(position: Int, rows: MessageAdapter) = postDelayed({
+    val row = findViewHolderForAdapterPosition(position)?.itemView ?: return@postDelayed
+    val body = rows.bodyOf(row) ?: return@postDelayed
+    body.pivotX = if (rows.messageAt(row)?.isIncoming == true) 0f else body.width.toFloat()
+    body.pivotY = body.height / 2f
+    body.animate().scaleX(1.07f).scaleY(1.07f).setDuration(170).withEndAction {
+        body.animate().scaleX(1f).scaleY(1f).setDuration(SLIDE_MS).setInterpolator(OvershootInterpolator(2f)).start()
+    }.start()
+}, 60)
+
 /** Two fingers on a chat change the size of its text, with a notch at the normal size. [onDone] once they are lifted. */
 class PinchToResize(context: Context, private val size: () -> Int, private val onSize: (Int) -> Unit, private val onDone: () -> Unit) : RecyclerView.SimpleOnItemTouchListener() {
     private var fingers = 0f

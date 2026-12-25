@@ -701,7 +701,7 @@ class MessageRepository(private val context: Context, private val notifier: Mess
         if (conversationId == Conversation.NOTES_ID) return@execute saveNote(text, files)
         val chat = store.conversation(conversationId)
         val settings = context.app.settings
-        val isRcs = chat?.isRcs == true && !settings.sendWay(conversationId).isByPhone
+        val isRcs = chat?.isRcs == true && !settings.sendWay(conversationId).isNeverRcs
         val isPlainSms = !isRcs && !isExact && files.isEmpty() && chat?.isGroup != true
         val texts = if (isPlainSms) smsTexts(text, settings.accentRule, settings.splitLongSms) { SmsMessage.calculateLength(it, false)[0] } else listOf(text)
         val parts = if (files.isEmpty()) texts.map { it to null } else files.mapIndexed { index, file -> (if (index == 0) text else "") to file }
@@ -847,6 +847,7 @@ class MessageRepository(private val context: Context, private val notifier: Mess
     val isBroken: Boolean get() = !bridge.isPaired || bridgeProblem?.stopsRcs == true
 
     private fun startSending() {
+        store.queuedMessages().forEach(::sendSeparately)
         if (canTalk() && !isOffline(context)) return flushQueue()
         wakeLock.acquire(WAKE_LIMIT_MS)
         if (bridge.isPaired) {
@@ -857,6 +858,23 @@ class MessageRepository(private val context: Context, private val notifier: Mess
         listOf(SMS_PATIENCE_MS, RCS_PATIENCE_MS).forEach { patience ->
             worker.schedule({ if (canTalk()) flushQueue() else sendByPhoneWhereNeeded() }, patience + 500, TimeUnit.MILLISECONDS)
         }
+    }
+
+    /** In a group that is written to one by one, the message stays in the group's chat as a note of what went to everyone's own chat. */
+    private fun sendSeparately(message: Message) {
+        val group = store.conversation(message.conversationId)?.takeIf(context.app.settings::sendsSeparately) ?: return
+        val own = sims.googleSims.map { normalizeAddress(it.phone) }
+        val people = store.othersIn(group).filter { it !in own }
+        val chats = people.map { address -> startPhoneChat(listOf(context.app.contacts.find(address)?.address ?: address)) }
+        if (people.isEmpty() || null in chats) { // better nobody than only some
+            store.setStatus(message.id, DeliveryStatus.FAILED)
+            EventLog.add("couldn't open a chat with everyone in a group")
+        } else {
+            store.setStatus(message.id, DeliveryStatus.SENT_EACH)
+            EventLog.add("group message goes to ${chats.size} separately")
+            chats.filterNotNull().forEach { send(it, message.text, message.attachments, simId = message.simId) }
+        }
+        notifyListeners()
     }
 
     /** SMS and MMS don't have to wait for Google Messages. RCS chats only turn into SMS when the user said so. */

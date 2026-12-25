@@ -35,6 +35,7 @@ class QuickReplyActivity : Activity(), MessageRepository.Listener, MessageTaps {
     private lateinit var name: TextView
     private lateinit var simName: TextView
     private lateinit var input: EditText
+    private lateinit var chips: ReplyChips
     private lateinit var sendButton: ImageView
     private lateinit var list: RecyclerView
     private lateinit var adapter: MessageAdapter
@@ -71,6 +72,8 @@ class QuickReplyActivity : Activity(), MessageRepository.Listener, MessageTaps {
                 adapter = this@QuickReplyActivity.adapter
             }
             addView(list, LinearLayout.LayoutParams(MATCH, dp(210)))
+            chips = ReplyChips(this@QuickReplyActivity, palette) { input.setText(it); input.setSelection(it.length) }
+            addView(chips.view, LinearLayout.LayoutParams(MATCH, WRAP))
             addView(composer())
         }
         val root = FrameLayout(this).apply {
@@ -110,6 +113,7 @@ class QuickReplyActivity : Activity(), MessageRepository.Listener, MessageTaps {
             setHintTextColor(palette.dimText)
             background = null
             maxLines = 4
+            whenTyped { chips.setWanted(it.isEmpty()) }
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
         }
         val color = visibleOn(app.settings.sendButtonColor.takeIf { it != 0 } ?: palette.accent, palette.background)
@@ -161,6 +165,8 @@ class QuickReplyActivity : Activity(), MessageRepository.Listener, MessageTaps {
             app.avatars.show(avatar, name.text.toString(), app.settings.avatarColor(id, conversation.name), app.contacts.find(conversation.addressKey).takeIf { !conversation.isGroup }, palette.accent)
             adapter.setGroup(conversation.isGroup)
             val shown = messages + listOfNotNull(announced(messages))
+            chips.follow(if (conversation.isReadOnly) emptyList() else shown)
+            chips.setWanted(input.text.isEmpty())
             adapter.submitList(shown) { list.scrollToPosition(shown.size - 1) }
         }
     }

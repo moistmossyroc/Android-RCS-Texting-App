@@ -44,7 +44,61 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".ui.ThemedIcon" android:targetActivity=".ui.ChatListActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_themed">
+        <activity-alias android:name=".ui.ThemedIcon" android:targetActivity=".ui.ChatListActivity" android:exported="true" android:enabled="false" android:icon="@drawable/icon_themed">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".ui.GreenIcon" android:targetActivity=".ui.ChatListActivity" android:exported="true" android:enabled="false" android:icon="@drawable/icon_green">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".ui.BlueIcon" android:targetActivity=".ui.ChatListActivity" android:exported="true" android:enabled="false" android:icon="@drawable/icon_blue">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".ui.TealIcon" android:targetActivity=".ui.ChatListActivity" android:exported="true" android:enabled="false" android:icon="@drawable/icon_teal">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".ui.PurpleIcon" android:targetActivity=".ui.ChatListActivity" android:exported="true" android:enabled="false" android:icon="@drawable/icon_purple">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".ui.PinkIcon" android:targetActivity=".ui.ChatListActivity" android:exported="true" android:enabled="false" android:icon="@drawable/icon_pink">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".ui.RedIcon" android:targetActivity=".ui.ChatListActivity" android:exported="true" android:enabled="false" android:icon="@drawable/icon_red">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".ui.GoldIcon" android:targetActivity=".ui.ChatListActivity" android:exported="true" android:enabled="false" android:icon="@drawable/icon_gold">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".ui.WhiteIcon" android:targetActivity=".ui.ChatListActivity" android:exported="true" android:enabled="false" android:icon="@drawable/icon_white">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".ui.BlackIcon" android:targetActivity=".ui.ChatListActivity" android:exported="true" android:enabled="false" android:icon="@drawable/icon_black">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

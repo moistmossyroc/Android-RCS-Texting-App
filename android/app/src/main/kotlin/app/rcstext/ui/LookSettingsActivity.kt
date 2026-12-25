@@ -54,6 +54,10 @@ class LookSettingsActivity : Activity() {
                 addView(label(style.label, 17, palette.onAccent).apply { setPadding(dp(16), 0, 0, 0) })
             }
         }) { settings.barCircle = it }
+        page.switch("Color Each Contact", settings.colorsContacts, "Every chat gets a color from the contact's photo, or from the name without one. A color you picked yourself stays.") {
+            settings.colorsContacts = it
+            if (it) app.repository.load(::findContactColors) {}
+        }
         page.themeColors("Theme Colors", settings.accentColor, settings.highlightColor, ::chooseThemeColors)
         val buttonSummary = if (settings.buttonColor == 0) "Icons in menus. Automatic: white or black, whichever is easier to see." else "Icons in menus. Made lighter or darker where it would be hard to see."
         page.row("Secondary Buttons", summary = buttonSummary, atEnd = dot(palette.button)) {
@@ -118,12 +122,19 @@ class LookSettingsActivity : Activity() {
         }
         page.switch("Group Bubbles", settings.groupBubbles, "Messages sent right after each other hang together, with one status line for all of them.") { settings.groupBubbles = it }
         page.switch("Big Emoji", settings.bigEmoji, "Messages of only emoji are drawn large, without a bubble.") { settings.bigEmoji = it }
+        page.choice("Emoji Style", EmojiStyle.entries, settings.emojiStyle, { it.label }, "In this app. Everyone else sees their own phone's.", preview = { style ->
+            row().apply {
+                setPadding(0, dp(4), 0, dp(4))
+                addView(label("\uD83D\uDE02\uD83D\uDE0D\uD83D\uDC4D\uD83D\uDD25", 20, palette.text).apply { typeface = settings.typefaces.of(settings.textFont, style) }, LinearLayout.LayoutParams(dp(112), WRAP))
+                addView(label(style.label, 17, palette.text), stretch())
+            }
+        }) { if (it == EmojiStyle.OWN) pickEmojiFont() else settings.emojiStyle = it }
         page.choice("Emoji Skin Tone", SkinTone.entries, settings.skinTone, { it.label }, "For the reactions this app offers. Your keyboard has its own.", preview = { tone ->
             label("${tone.applyTo("\uD83D\uDC4D")} ${tone.applyTo("\uD83D\uDC4B")}   ${tone.label}", 18, palette.text)
         }) { settings.skinTone = it }
         page.switch("Smooth Motion", settings.smoothMotion, "New messages slide in, the chat moves along with the keyboard, and photos open out of their bubble.") { settings.smoothMotion = it }
         page.section("App Icon")
-        page.choice("App Icon", AppIcon.entries, AppIcon.current(this), { it.label }, "On your home screen, the old icon goes away. Drag the new one there from your apps.", preview = { icon ->
+        page.choice("App Icon", AppIcon.entries, AppIcon.current(this), { it.label }, "None has a background. On your home screen, the old icon goes away: drag the new one there from your apps.", preview = { icon ->
             row().apply {
                 setPadding(0, dp(6), 0, dp(6))
                 addView(ImageView(context).apply { setImageResource(icon.picture) }, LinearLayout.LayoutParams(dp(48), dp(48)))
@@ -159,7 +170,16 @@ class LookSettingsActivity : Activity() {
     @Deprecated("The replacement needs androidx.activity, which this app does without")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         val picture = data?.data ?: return
+        if (requestCode == PICK_EMOJI && resultCode == RESULT_OK) return fileThread.execute {
+            val isGood = app.settings.typefaces.keepOwn { contentResolver.openInputStream(picture) }
+            runOnUiThread { if (isGood) { app.settings.emojiStyle = EmojiStyle.OWN; recreate() } else showToast("That file has no emoji this phone can draw") }
+        }
         if (requestCode == PICK_WALLPAPER && resultCode == RESULT_OK) keepWallpaper(picture, "") { app.settings.wallpaperSince = it }
+    }
+
+    private fun pickEmojiFont() {
+        showToast("Pick a .ttf font file with emoji")
+        runCatching { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_EMOJI) }.onFailure { showToast("No app to pick files with") }
     }
 
     private fun sendIcon(color: Int) = ImageView(this).apply {
@@ -204,7 +224,7 @@ class LookSettingsActivity : Activity() {
     }
 
     private companion object {
-        const val PICK_WALLPAPER = 1
+        const val PICK_WALLPAPER = 1; const val PICK_EMOJI = 2
         val TEXT_SIZES = linkedMapOf(12 to "Tiny", 14 to "Small", 16 to "Normal", 18 to "Large", 20 to "Extra large", 24 to "Huge")
     }
 }

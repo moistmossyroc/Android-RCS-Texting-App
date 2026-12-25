@@ -39,8 +39,8 @@ android {
         applicationId = "app.rcstext"
         minSdk = 33
         targetSdk = 36
-        versionCode = 55
-        versionName = "0.36"
+        versionCode = 56
+        versionName = "0.37"
         ndk { abiFilters += "arm64-v8a" }
     }
     signingConfigs {
@@ -78,6 +78,7 @@ dependencies {
     // Translates on the phone itself. Only a language is downloaded, once, after asking.
     implementation("com.google.mlkit:translate:17.0.3")
     implementation("com.google.mlkit:language-id:17.0.6")
+    implementation("com.google.mlkit:smart-reply:17.0.4") // works on the phone itself
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20180813")
 }

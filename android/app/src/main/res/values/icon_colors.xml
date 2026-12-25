@@ -1,4 +1,4 @@
 <resources>
-    <color name="icon_back">@android:color/system_accent1_100</color>
-    <color name="icon_front">@android:color/system_accent1_700</color>
+    <color name="icon_moss">@android:color/system_accent1_600</color>
+    <color name="icon_rock">@android:color/system_accent2_300</color>
 </resources>

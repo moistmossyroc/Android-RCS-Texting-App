@@ -50,7 +50,7 @@ class NewChatActivity : Activity() {
         setScreen(palette, searchBar(), content)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         input.requestFocus()
-        app.contacts.refresh(::showPeople)
+        app.contacts.refresh { showPeople() }
         showPeople()
     }
 

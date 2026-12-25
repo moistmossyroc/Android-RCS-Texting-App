@@ -60,7 +60,7 @@ class MessageAdapter(
 ) : ListAdapter<Message, MessageAdapter.Row>(Differ) {
     class Row(
         root: View, val separator: TextView, val markSpace: View, val body: View, val sender: TextView, val files: LinearLayout,
-        val bubble: LinearLayout, val text: TextView, val status: TextView, val fileStatus: TextView, val reactions: TextView, val quote: TextView,
+        val bubble: LinearLayout, val text: TextView, val status: TextView, val fileStatus: TextView, val reactions: TextView, val quote: QuoteCard,
     ) : RecyclerView.ViewHolder(root) {
         var shownFiles: List<Attachment> = emptyList()
         var look: Look? = null
@@ -114,6 +114,9 @@ class MessageAdapter(
 
     private fun colorOf(sender: String): Int = if (!isGroup) 0 else senderColors.getOrPut(sender) { members.sentBy(sender)?.color ?: 0 }
 
+    /** Of the person who wrote it. */
+    fun colorOf(message: Message): Int = colorOf(message.senderName).takeIf { it != 0 } ?: colors.received
+
     override fun getItemViewType(position: Int): Int = getItem(position).let {
         when { it.isSystem -> SYSTEM; it.isIncoming -> INCOMING; else -> OUTGOING }
     }
@@ -131,7 +134,8 @@ class MessageAdapter(
             setLinkTextColor(textColor)
         }
         val status = label("", 12, textColor).apply { alpha = 0.7f }
-        val bubble = column().apply {
+        val quote = QuoteCard(this, thumbnails).apply { visibility = View.GONE }
+        val bubble = BubbleColumn(this, quote).apply {
             // A vertical column stretches its children, and a stretched text never asks for a new width when it gets shorter.
             listOf(text, status).forEach { addView(it, LinearLayout.LayoutParams(WRAP, WRAP)) }
             val tail = dp(tailDp)
@@ -144,12 +148,10 @@ class MessageAdapter(
             elevation = dp(1).toFloat()
         }
         val files = column().apply { gravity = side; setPadding(if (viewType == INCOMING) dp(tailDp) else 0, 0, if (viewType == OUTGOING) dp(tailDp) else 0, 0) }
-        val quote = quoteLabel(palette).apply { maxWidth = (resources.displayMetrics.widthPixels * 0.68f).toInt() }
         val body = column().apply {
             gravity = side
-            listOf(sender, quote, files, bubble, fileStatus, reactions).forEach { view ->
+            listOf(sender, files, bubble, fileStatus, reactions).forEach { view ->
                 addView(view, LinearLayout.LayoutParams(WRAP, WRAP).apply {
-                    if (view === quote) { bottomMargin = dp(2); marginStart = dp(tailDp); marginEnd = dp(tailDp) }
                     if (view === reactions) { topMargin = -dp(6); marginStart = dp(tailDp + 6); marginEnd = dp(tailDp + 6) }
                 })
             }
@@ -180,7 +182,11 @@ class MessageAdapter(
             if (event.actionMasked == MotionEvent.ACTION_DOWN) rowY = event.y
             false
         }
-        row.quote.setOnClickListener { row.message()?.quote?.let(taps::onQuote) }
+        row.quote.setOnClickListener {
+            val message = row.message() ?: return@setOnClickListener
+            if (selected.isEmpty()) message.quote?.let(taps::onQuote) else partViews(row.itemView, row).lastOrNull()?.let { taps.onTap(message, it.first, bubbleOf(row)) }
+        }
+        row.quote.setOnLongClickListener { row.message()?.let { taps.onHold(it, null) }; true }
         fun partFor(view: View): MessagePart? = when (view) {
             row.bubble, row.text -> partViews(row.itemView, row).lastOrNull()?.first
             row.itemView -> partAt(row, rowY)
@@ -239,20 +245,39 @@ class MessageAdapter(
         row.separator.showText(if (hasSeparator) separatorOf(message) else "")
         val showSender = isGroup && message.isIncoming && (hasSeparator || previous?.isIncoming != true || previous.senderName != message.senderName)
         row.sender.showText(if (showSender) message.senderName else "")
-        row.quote.showText(message.quote?.let(::quoteText) ?: "")
         row.markSpace.visibility = if (selected.isEmpty()) View.GONE else View.VISIBLE
         row.text.text = withLinks(message.text.trimEnd(), message.sentAt)
         val hasBubble = message.text.isNotEmpty() || message.attachments.isEmpty()
         row.bubble.visibility = if (hasBubble) View.VISIBLE else View.GONE
         row.joined = joinedAt(position)
         (row.body.parent as View).run { setPadding(0, context.dp(if (row.joined.above) 1 else 2), 0, context.dp(if (row.joined.below) 0 else 2)) }
-        if (!message.isSystem) paint(row, lookOf(message).copy(joined = row.joined, textSize = textSize), message.isIncoming)
+        if (!message.isSystem) lookOf(message).let { look ->
+            showQuote(row, message, look, hasBubble)
+            paint(row, look.copy(joined = row.joined, textSize = textSize), message.isIncoming)
+        }
         val status = statusOf(message, isRepeated = row.joined.below && getItem(position + 1).status == message.status)
         row.status.showText(if (hasBubble) status else "")
         row.fileStatus.showText(if (hasBubble) "" else status)
         row.fileStatus.setTextColor(if (message.status.isProblem) visibleOn(FAILED_COLOR, palette.background) else palette.dimText)
         if (row.shownFiles != message.attachments) showFiles(row, message.attachments)
         row.reactions.showText(message.reactions.joinToString("  ") { if (it.count > 1) "${it.emoji} ${it.count}" else it.emoji })
+    }
+
+    /** Inside the bubble, or above the photo when the answer is one. */
+    private fun showQuote(row: Row, message: Message, look: Look, hasBubble: Boolean) {
+        val quote = message.quote
+        row.quote.visibility = if (quote == null) View.GONE else View.VISIBLE
+        if (quote == null) return
+        val home: LinearLayout = if (hasBubble) row.bubble else row.body as LinearLayout
+        if (row.quote.parent !== home) with(row.itemView.context) {
+            (row.quote.parent as? ViewGroup)?.removeView(row.quote)
+            val room = LinearLayout.LayoutParams(WRAP, WRAP)
+            if (hasBubble) room.setMargins(-dp(4), dp(1), -dp(4), dp(5)) else room.setMargins(dp(tailDp), 0, dp(tailDp), dp(3))
+            home.addView(row.quote, if (hasBubble) 0 else 1, room)
+        }
+        val isOnBubble = hasBubble && look.bubbleColor != null
+        val person = if (quote.isMine) palette.accent else colorOf(quote.sender).takeIf { it != 0 } ?: colors.received
+        row.quote.show(quote, if (isOnBubble) look.bubbleColor!! else palette.background, if (isOnBubble) look.textColor else palette.text, person)
     }
 
     /** A row that is still moving must not take that along to its next message. */

@@ -84,6 +84,7 @@ open class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps,
     private lateinit var photoPanel: PhotoPanel
     private lateinit var strip: AttachedStrip
     private lateinit var replyStrip: ReplyStrip
+    private lateinit var replyChips: ReplyChips
     private lateinit var pinBar: PinBar
     private lateinit var keyboardRoom: KeyboardRoom
     private val refreshPins = Runnable { if (isShowing) onDataChanged() }
@@ -133,7 +134,8 @@ open class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps,
         }
         strip = AttachedStrip(this, palette, thumbnails, ::crop) { photoPanel.refreshChosen(); showSendButton() }
         photoPanel = PhotoPanel(this, palette, panelButtons(), chosen = { strip.picked.map { it.source } }, onTap = ::togglePhoto)
-        replyStrip = ReplyStrip(this, palette)
+        replyChips = ReplyChips(this, palette, ::insertText)
+        replyStrip = ReplyStrip(this, palette, thumbnails, ::showChips)
         pinBar = PinBar(this, palette) { jumpTo = it.id; onDataChanged() }
         simChip = SimChip(this, ::openSims)
         simWarning = SimWarning(this, ::openSims)
@@ -143,6 +145,7 @@ open class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps,
             addView(pinBar.view, LinearLayout.LayoutParams(MATCH, WRAP))
             addView(scrollHelp.view, LinearLayout.LayoutParams(MATCH, 0, 1f))
             addView(typingDots, LinearLayout.LayoutParams(dp(58), dp(32)).apply { setMargins(dp(14), 0, 0, dp(6)) })
+            addView(replyChips.view, LinearLayout.LayoutParams(MATCH, WRAP))
             addView(replyStrip.view, LinearLayout.LayoutParams(MATCH, WRAP))
             addView(strip.view)
             addView(counter, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -335,6 +338,8 @@ open class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps,
             val newestChanged = messages.lastOrNull()?.id != adapter.currentList.lastOrNull()?.id
             if (app.settings.playReceivedSound && messages.lastOrNull()?.let { it.isIncoming && it.sentAt > before } == true && newestChanged) playReceivedSound(this)
             val arrivals = if (app.settings.smoothMotion && jumpTo == null) countArrivals(adapter.currentList, messages) else 0
+            replyChips.follow(messages.takeIf { canSend && !isNotes }.orEmpty())
+            showChips()
             adapter.submitList(messages) {
                 // A sent message gets a new id once Google has it.
                 if (selected.isNotEmpty() && selected.retainAll(messages.flatMapTo(HashSet()) { it.parts() })) showSelectionBar()
@@ -343,6 +348,7 @@ open class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps,
                     jumpTo = null
                     list.stopScroll()
                     (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(target, dp(80))
+                    if (app.settings.smoothMotion) list.pointOut(target, adapter)
                 } else if (newestChanged && (wasAtBottom || messages.lastOrNull()?.isIncoming == false)) {
                     list.scrollToPosition(messages.size - 1)
                     list.slideInNewest(arrivals, adapter)
@@ -368,6 +374,7 @@ open class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps,
             conversation.isNotes -> "Write a note"
             conversation.isImported && !canSend -> if (app.repository.isPaired) "Not matched to Google Messages yet" else "Connect to Google Messages to reply"
             conversation.isReadOnly -> "You can't reply to this chat"
+            app.settings.sendsSeparately(conversation) -> "Message each person"
             else -> "Message $name"
         }
         typeButton.visibility = if (isNotes) View.GONE else View.VISIBLE
@@ -404,6 +411,7 @@ open class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps,
                 override fun afterTextChanged(text: Editable) {
                     showCounter(text.toString())
                     showSendButton()
+                    showChips()
                     if (hasFocus()) typing.onTyped(isEmpty = text.isBlank()) // a draft being put back isn't typing
                 }
             })
@@ -454,6 +462,7 @@ open class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps,
         val hasFiles = !strip.isEmpty || shown.isGroup
         val isFixed = way != SendWay.AUTO
         typeLabel.text = when {
+            app.settings.sendsSeparately(shown) -> SendWay.EACH.shortLabel
             way == SendWay.SMS && hasFiles -> "MMS"
             isFixed -> way.shortLabel
             shown.isRcs -> "RCS"
@@ -471,10 +480,11 @@ open class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps,
                 SendWay.RCS -> shown.isRcs
                 SendWay.SMS -> !shown.isGroup
                 SendWay.MMS -> true
+                SendWay.EACH -> shown.isGroup
             }
         }
         choose("Send this chat as", ways.map { it.label }, ways.indexOf(app.settings.sendWay(conversationId))) {
-            if (ways[it].isByPhone && !app.repository.canUsePhone) {
+            if ((ways[it].isByPhone || ways[it] == SendWay.EACH) && !app.repository.canUsePhone) {
                 wantedWay = ways[it]
                 requestPermissions(SEND_PERMISSIONS, SEND_PERMISSION_REQUEST)
             } else useSendWay(ways[it])
@@ -484,6 +494,7 @@ open class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps,
     private fun useSendWay(way: SendWay) {
         app.settings.setSendWay(conversationId, way)
         wantedWay = null
+        chat?.let(::showConversation)
         replyStrip.target?.let(::showReply)
         showType()
     }
@@ -497,6 +508,9 @@ open class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps,
         if (isPill) sendButton.background = ovalShape(if (isReady) color else palette.surface)
         sendButton.imageTintList = android.content.res.ColorStateList.valueOf(if (isPill && isReady) readableTextColor(color) else color)
     }
+
+    /** Only while nothing has been written or picked. */
+    private fun showChips() = replyChips.setWanted(input.text.isEmpty() && strip.isEmpty && replyStrip.target == null)
 
     /** The user's own choice, or the color of the SIM it leaves from, or the chat's. */
     private fun sendColor(): Int {
@@ -763,10 +777,10 @@ open class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps,
     private fun canReplyTo(message: Message) = canReactTo(message)
 
     /** Only RCS knows which message another one answers. Anything else quotes it in the text. */
-    private fun linksReply(message: Message) = message.takesRealReactions && chat?.isRcs == true && !app.settings.sendWay(conversationId).isByPhone
+    private fun linksReply(message: Message) = message.takesRealReactions && chat?.isRcs == true && !app.settings.sendWay(conversationId).isNeverRcs
 
     private fun startReply(message: Message) { showReply(message); showKeyboard() }
-    private fun showReply(message: Message) = replyStrip.show(message, if (chat?.isGroup == true) message.senderName else chat?.name.orEmpty(), linksReply(message))
+    private fun showReply(message: Message) = replyStrip.show(message, if (chat?.isGroup == true) message.senderName else chat?.name.orEmpty(), if (message.isIncoming) adapter.colorOf(message) else palette.accent, linksReply(message))
 
     override fun onQuote(quote: Quote) { jumpTo = quote.messageId; onDataChanged() }
 

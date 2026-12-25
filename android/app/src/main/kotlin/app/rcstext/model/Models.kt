@@ -93,7 +93,7 @@ data class Reaction(val emoji: String, val count: Int, val isMine: Boolean) {
 data class PinnedMessage(val message: Message, val until: Long)
 
 /** The start of an answered message, shown above the answer. */
-data class Quote(val messageId: String, val sender: String, val text: String)
+data class Quote(val messageId: String, val sender: String, val text: String, val isMine: Boolean = false, val picture: Attachment? = null)
 
 data class Message(
     val id: String,
@@ -146,6 +146,9 @@ data class Message(
     /** Not known to Google Messages yet. */
     val isUnsent: Boolean get() = id.startsWith(UNSENT_PREFIX)
 
+    /** Google Messages never hears of one that went to each person separately, but it was sent. */
+    val isInExports: Boolean get() = !isUnsent || status == DeliveryStatus.SENT_EACH
+
     /** Not on its way anywhere, so it can still be sent as SMS or MMS without arriving twice. */
     val canGoByPhone: Boolean get() = isUnsent && (status == DeliveryStatus.QUEUED || status == DeliveryStatus.NEEDS_SMS) || status == DeliveryStatus.FAILED && attachments.size <= 1
 
@@ -173,6 +176,8 @@ enum class DeliveryStatus(val label: String) {
     NO_SIM("NOT SENT: this SIM isn't available, tap"),
     /** Still in line: it goes out once Android allows SMS or Google Messages is back. */
     NEEDS_SMS("Waiting: SMS isn't allowed, tap"),
+    /** To a group, but as a message of its own to everyone in it. How each went shows in their own chats. */
+    SENT_EACH("Sent to each person separately"),
     /** From imported history. Never offers a retry, so an old text can't be sent by accident. */
     NOT_SENT("Not sent");
 
