@@ -486,6 +486,7 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
         },
         PanelButton(R.drawable.ic_camera, "Camera", ::takePhoto),
         PanelButton(R.drawable.ic_mic, "Voice", ::recordVoice),
+        PanelButton(R.drawable.ic_template, "Templates") { chooseTemplate(::insertText) },
         PanelButton(R.drawable.ic_file, "File") {
             startForResult(
                 Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true),
@@ -493,10 +494,18 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
             )
         },
         PanelButton(R.drawable.ic_group, "Contact") { startForResult(Intent(Intent.ACTION_PICK, ContactsContract.Contacts.CONTENT_URI), PICK_CONTACT) },
-        PanelButton(R.drawable.ic_schedule, "Send later") {
+        PanelButton(R.drawable.ic_schedule, "Later") {
             if (input.text.isBlank() && strip.isEmpty) showToast("Write something or pick a photo first") else chooseSendTime(::sendTypedText)
         }.takeIf { !isNotes },
     )
+
+    /** Where the cursor is, with a space to what is there already. */
+    private fun insertText(added: String) {
+        val at = input.selectionStart.coerceAtLeast(0)
+        val needsSpace = at > 0 && !input.text[at - 1].isWhitespace()
+        input.text.insert(at, if (needsSpace) " $added" else added)
+        showKeyboard()
+    }
 
     private fun togglePhoto(photo: RecentPhoto) {
         val picked = strip.picked.firstOrNull { it.source == photo.uri }

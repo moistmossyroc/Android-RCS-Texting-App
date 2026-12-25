@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- So that emergency contacts get through Do Not Disturb. The user turns it on in Android's settings. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- Only for the Quick Reply popup that opens by itself. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
@@ -49,6 +51,8 @@
         <activity android:name=".ui.BlockedActivity" android:exported="false" />
         <activity android:name=".ui.TrashActivity" android:exported="false" />
         <activity android:name=".ui.RemindersActivity" android:exported="false" />
+        <activity android:name=".ui.CleanUpActivity" android:exported="false" />
+        <activity android:name=".ui.LargeFilesActivity" android:exported="false" />
         <activity android:name=".ui.FilterSettingsActivity" android:exported="false" />
         <activity android:name=".ui.LookSettingsActivity" android:exported="false" />
         <activity android:name=".ui.SavedActivity" android:exported="false" />

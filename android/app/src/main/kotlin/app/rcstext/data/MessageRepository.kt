@@ -24,6 +24,8 @@ import app.rcstext.model.SyncProgress
 import app.rcstext.notify.DeliveryCheckReceiver
 import app.rcstext.notify.MessageNotifier
 import app.rcstext.notify.ReminderReceiver
+import app.rcstext.utils.FileCopies
+import app.rcstext.utils.findCopies
 import app.rcstext.notify.ScheduledSendReceiver
 import app.rcstext.notify.playSentSound
 import app.rcstext.model.SimChoice
@@ -363,6 +365,29 @@ class MessageRepository(private val context: Context, private val notifier: Mess
     /** When it last ran, and how many it brought back. Below 0: that many may be missing. */
     val lastCheck: Pair<Long, Int> get() = syncProgress.getLong(LAST_CHECK, 0) to syncProgress.getInt(CHECK_FOUND, 0)
 
+    // ---- cleaning up
+
+    /** Reads files of the same size to tell whether they are the same, so it can take a while. */
+    fun findCopies(onFound: (List<FileCopies>) -> Unit) = importThread.execute {
+        val found = runCatching {
+            val settled = store.settledFiles()
+            findCopies(mediaFolder(context).listFiles().orEmpty().filter { it.name in settled })
+        }.onFailure { EventLog.addError("looking for copies", it) }.getOrDefault(emptyList())
+        mainThread.post { onFound(found) }
+    }
+
+    /** Every message keeps its picture. It is only stored once from then on. */
+    fun mergeCopies(copies: List<FileCopies>, onDone: () -> Unit) = change {
+        val settled = store.settledFiles() // one of them may have been picked for sending meanwhile
+        copies.filter { it.kept in settled }.forEach { group ->
+            val extra = group.extra.filter { it in settled }
+            store.useSameFile(group.kept, extra)
+            deleteFiles(extra)
+        }
+        EventLog.add("copies of files merged: ${copies.sumOf { it.extra.size }}")
+        mainThread.post(onDone)
+    }
+
     // ---- the trash and reminders
 
     fun restore(batch: Long, onDone: () -> Unit) = change { store.restore(batch); waitForNextReminder(); media.start(); mainThread.post(onDone) }
@@ -373,11 +398,12 @@ class MessageRepository(private val context: Context, private val notifier: Mess
     }
 
     /** [time] 0 takes the reminder away. */
-    fun remind(messageId: String, time: Long) = change { store.setReminder(messageId, time); waitForNextReminder() }
+    fun remind(messageId: String, time: Long, onlyUnanswered: Boolean? = null) = change { store.setReminder(messageId, time, onlyUnanswered); waitForNextReminder() }
 
     private fun waitForNextReminder() = ReminderReceiver.setAlarm(context, store.reminders().firstOrNull()?.message?.remindAt)
 
     fun showDueReminders() = change {
+        store.dropAnsweredReminders()
         store.reminders(upTo = System.currentTimeMillis()).forEach { due ->
             notifier.showReminder(due)
             store.setReminder(due.message.id, 0)

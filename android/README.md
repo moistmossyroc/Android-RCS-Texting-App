@@ -265,7 +265,7 @@ Also: encrypted backup and restore, home computer sync.
   trash and locked chats out. With no text typed, a filter alone lists the newest matches.
 - **`ui/AutoTheme.kt`** switches between a day and a night theme before a screen is drawn. Colors changed by hand are kept in the theme in use.
   `LookTheme` now also holds text colors, RCS bubble and send button; themes saved with 5 colors still load.
-- **`ui/Wallpaper.kt`**: a chat's own picture is `wallpaper-<uuid>.jpg` in `filesDir`. These pictures are not in the backup.
+- **`ui/Wallpaper.kt`**: a chat's own picture is `wallpaper-<uuid>.jpg` in `filesDir`.
 - **`ui/VoiceRecorder.kt`** records AAC (24 kbit/s for MMS, 64 for RCS). Leaving the app ends the recording and keeps it.
 
 ## Contacts, shortcuts, sharing and alerts (0.32)
@@ -274,3 +274,21 @@ Also: encrypted backup and restore, home computer sync.
 - **`AlertRepeatReceiver`** posts the alert that is still in the drawer again. Nothing about it is stored. `EXTRA_POSTED` tells a newer alert of the same chat apart.
 - **Wake the screen** uses the old bright wake lock; the newer ways need a full-screen page. Not during Do Not Disturb.
 - `raw/received.wav` was generated for this app.
+
+## Backups hold everything, emergency contacts, clean-up (0.33)
+- **`data/BackupExtras.kt`** adds `settings.json` and the chat backgrounds (`look/`) to both kinds of backup. SIM choices and what only means something
+  on one phone stay out (`ONLY_HERE` in AppSettings). After a restore the user is asked whether to use the settings.
+- **Restoring**: the messages come first in the zip, so a file that ends early still gives them back. A file that didn't come along leaves the message
+  without a path, so it is loaded again. A later, complete backup fills it in. Nothing unsent goes out: it comes back as failed. The folder restore
+  skips copies it can't read. All of this was checked with whole, cut-off and damaged files.
+- **Emergency contacts** (`urgent_<chat>` in the settings): their own channel, played as an alarm. Android only lets a channel through Do Not Disturb if the
+  app had that permission when the channel was made, so `urgentChannel()` has one channel for each case.
+- **Quiet hours** put alerts on the silent channel. Reminders and warnings about unsent messages still ring.
+- **Reminders** have `only_unanswered`, added to the table in `onOpen`. An answer drops them.
+- **`utils/FileCopies.kt`** finds files with the same content. Merging points every message at one file, so always ask `isFileUsed` before deleting a
+  file. Files of messages that aren't sent yet are left alone.
+- **`ui/Templates.kt`**: texts in the settings as a JSON list, behind the plus in a chat.
+
+## Source control
+Local git only, started at 0.32. `.gitignore` keeps `test.keystore`, `session.json`, databases and APKs out. Without that key no update installs over
+the app, so keep a second copy of it somewhere else.

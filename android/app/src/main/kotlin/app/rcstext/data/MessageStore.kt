@@ -101,6 +101,8 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
     override fun onOpen(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS sent_times(id TEXT PRIMARY KEY, sent_at INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS reminders(id TEXT PRIMARY KEY, remind_at INTEGER NOT NULL)")
+        val hasUnanswered = db.rawQuery("SELECT * FROM reminders LIMIT 0", null).use { it.getColumnIndex("only_unanswered") >= 0 }
+        if (!hasUnanswered) db.execSQL("ALTER TABLE reminders ADD COLUMN only_unanswered INTEGER NOT NULL DEFAULT 0")
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS trash(batch INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id TEXT NOT NULL, name TEXT NOT NULL, " +
                 "address_key TEXT NOT NULL, is_group INTEGER NOT NULL, is_rcs INTEGER NOT NULL, is_whole_chat INTEGER NOT NULL, " +
@@ -423,11 +425,13 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
 
     fun copyTo(file: java.io.File) = writableDatabase.execSQL("VACUUM INTO '${file.path.replace("'", "''")}'")
 
-    /** Adds the messages of a backup that aren't here. [newNames] are files that had to be named differently. */
-    fun addFrom(backup: java.io.File, newNames: Map<String, String>): Int = SQLiteDatabase.openDatabase(backup.path, null, SQLiteDatabase.OPEN_READONLY).use { old ->
+    /** Adds the messages of a backup that aren't here. [newNames] are files that had to be named differently. Files that
+     *  didn't come along are loaded again where that is possible. */
+    fun addFrom(backup: java.io.File, newNames: Map<String, String>, hasFile: (name: String) -> Boolean): Int = SQLiteDatabase.openDatabase(backup.path, null, SQLiteDatabase.OPEN_READONLY).use { old ->
         check(old.version == VERSION) { "from another version" }
         val chats = HashMap<String, String>()
         val added = HashMap<String, String>()
+        val known = HashSet<String>()
         val touched = HashSet<String>()
         inTransaction { db ->
             fun values(row: Cursor) = ContentValues().also { DatabaseUtils.cursorRowToContentValues(row, it) }
@@ -446,7 +450,7 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
                 while (row.moveToNext()) {
                     val message = row.toMessage()
                     val sentHere = db.rawQuery("SELECT sent_at FROM messages WHERE id = ?", arrayOf(message.id)).use { if (it.moveToFirst()) it.getLong(0) else null }
-                    if (sentHere != null && (!message.isImported || abs(sentHere - message.sentAt) < 5000)) continue
+                    if (sentHere != null && (!message.isImported || abs(sentHere - message.sentAt) < 5000)) { known += message.id; continue }
                     val id = if (sentHere == null) message.id else message.id.replaceFirst(":", ":r")
                     val chat = chats[message.conversationId] ?: message.conversationId
                     val isPlaceholder = message.id.startsWith("tmp_")
@@ -461,8 +465,16 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
             }
             old.rawQuery("SELECT * FROM attachments", null).use { row ->
                 while (row.moveToNext()) {
-                    val id = added[row.getString(0)] ?: continue
-                    insert("attachments", values(row).apply { put("message_id", id); newNames[getAsString("path")]?.let { put("path", it) } })
+                    val file = values(row)
+                    val path = file.getAsString("path").let { newNames[it] ?: it }.takeIf { it.isNotEmpty() && hasFile(it) }
+                    val id = added[row.getString(0)]
+                    if (id != null) {
+                        val isLost = path == null && file.getAsString("path").isNotEmpty()
+                        insert("attachments", file.apply { put("message_id", id); put("path", path.orEmpty()); if (isLost) { put("retry_at", 0); put("failures", 0) } })
+                    } else if (path != null && row.getString(0) in known) db.execSQL( // the message is here, but its file wasn't
+                        "UPDATE attachments SET path = ?, size = ?, mime = ? WHERE message_id = ? AND position = ? AND source = ? AND path = '' AND retry_at != $NEVER",
+                        arrayOf<Any>(path, file.getAsLong("size"), file.getAsString("mime"), row.getString(0), file.getAsInteger("position"), file.getAsString("source")),
+                    )
                 }
             }
             old.rawQuery("SELECT * FROM chat_options", null).use { row ->
@@ -760,14 +772,22 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
         "SELECT id, sent_at, is_incoming, text, EXISTS (SELECT 1 FROM attachments WHERE message_id = messages.id) FROM messages WHERE sent_at >= $time AND is_system = 0", null,
     ).readAll { MessageTrace(it.getString(0), it.getLong(1), it.getInt(2) != 0, it.getString(3), it.getInt(4) != 0) }
 
-    /** [time] 0 takes it away. */
-    fun setReminder(messageId: String, time: Long) = if (time == 0L) writableDatabase.execSQL("DELETE FROM reminders WHERE id = ?", arrayOf(messageId))
-    else writableDatabase.execSQL("INSERT OR REPLACE INTO reminders VALUES(?, ?)", arrayOf<Any>(messageId, time))
+    /** [time] 0 takes it away. [onlyUnanswered] null leaves that as it was. */
+    fun setReminder(messageId: String, time: Long, onlyUnanswered: Boolean? = null) = if (time == 0L) writableDatabase.execSQL("DELETE FROM reminders WHERE id = ?", arrayOf(messageId))
+    else writableDatabase.execSQL(
+        "INSERT OR REPLACE INTO reminders(id, remind_at, only_unanswered) VALUES(?1, ?2, COALESCE(?3, (SELECT only_unanswered FROM reminders WHERE id = ?1), 0))",
+        arrayOf<Any?>(messageId, time, onlyUnanswered?.let { if (it) 1 else 0 }),
+    )
+
+    /** Those that waited for an answer which has come. */
+    fun dropAnsweredReminders() = writableDatabase.execSQL("DELETE FROM reminders WHERE only_unanswered = 1 AND id IN (SELECT messages.id FROM messages WHERE $IS_ANSWERED)")
 
     /** The next one first. Those of deleted messages wait in the trash with them. */
     fun reminders(upTo: Long = Long.MAX_VALUE): List<Reminder> = readableDatabase.rawQuery(
-        "SELECT messages.*, remind_at FROM reminders JOIN messages ON messages.id = reminders.id WHERE remind_at <= $upTo AND NOT $IN_TRASH ORDER BY remind_at", null,
-    ).readAll { it.toMessage().copy(remindAt = it.getLong(11)) }.map { Reminder(withAttachments(it), conversation(it.conversationId)?.name.orEmpty()) }
+        "SELECT messages.*, remind_at, only_unanswered FROM reminders JOIN messages ON messages.id = reminders.id " +
+            "WHERE remind_at <= $upTo AND NOT $IN_TRASH AND NOT (only_unanswered = 1 AND $IS_ANSWERED) ORDER BY remind_at", null,
+    ).readAll { it.toMessage().copy(remindAt = it.getLong(11)) to (it.getInt(12) != 0) }
+        .map { (message, onlyUnanswered) -> Reminder(withAttachments(message), conversation(message.conversationId)?.name.orEmpty(), onlyUnanswered) }
 
     /** RCS to one person that is on its way since before [until]. */
     fun undelivered(since: Long, until: Long): List<Message> = readableDatabase.rawQuery(
@@ -1285,6 +1305,24 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
         ).readAll(::toSavedFile)
     }
 
+    /** Photos, videos and files of at least [size] bytes, the largest first. Without locked chats and messages. */
+    fun largeFiles(size: Long): List<SavedFile> = readableDatabase.rawQuery(
+        "SELECT attachments.*, messages.conversation_id AS chat_id, sent_at, conversations.name AS chat_name FROM attachments JOIN messages ON messages.id = message_id " +
+            "JOIN conversations ON conversations.id = messages.conversation_id WHERE path != '' AND size >= $size AND messages.id NOT LIKE 'tmp_%' " +
+            "AND messages.id NOT IN (SELECT id FROM locked_messages) AND messages.conversation_id NOT IN ($PRIVATE_CHATS) ORDER BY size DESC, sent_at DESC", null,
+    ).readAll(::toSavedFile).filter { isShown(it.attachment) }
+
+    /** Names of files that only messages which are done use. A file on its way out must stay as it is. */
+    fun settledFiles(): Set<String> = readableDatabase.rawQuery(
+        "SELECT DISTINCT path FROM attachments WHERE path != '' AND path NOT IN (SELECT path FROM attachments WHERE message_id LIKE 'tmp_%' AND path != '')", null,
+    ).readAll { it.getString(0) }.toSet()
+
+    /** Messages that show one of [copies] show [kept] from now on. */
+    fun useSameFile(kept: String, copies: List<String>) = inTransaction { db -> copies.forEach { db.execSQL("UPDATE attachments SET path = ? WHERE path = ?", arrayOf(kept, it)) } }
+
+    fun trashBytes(): Long = readableDatabase.rawQuery("SELECT TOTAL(size) FROM attachments JOIN messages ON messages.id = message_id WHERE path != '' AND $IN_TRASH", null)
+        .use { if (it.moveToFirst()) it.getDouble(0).toLong() else 0 }
+
     /** Everything in the chat that is no photo or video, newest first. */
     fun otherFilesIn(conversationId: String): List<SavedFile> = readableDatabase.rawQuery(
         "SELECT attachments.*, messages.conversation_id AS chat_id, sent_at, '' AS chat_name FROM attachments JOIN messages ON messages.id = message_id " +
@@ -1413,6 +1451,7 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
         const val DELETED_TEXT = "text:"
         /** A range instead of LIKE, so the index on it is used. */
         const val IN_TRASH = "(conversation_id >= 'trash:' AND conversation_id < 'trash;')"
+        const val IS_ANSWERED = "EXISTS (SELECT 1 FROM messages AS answer WHERE answer.conversation_id = messages.conversation_id AND answer.is_incoming = 1 AND answer.is_system = 0 AND answer.sent_at > messages.sent_at)"
         const val TWIN_BEFORE_MS = 60_000L
         const val TWIN_AFTER_MS = 86_400_000L
         const val NOTES_HINT = "Write yourself something"

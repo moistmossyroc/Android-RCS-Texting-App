@@ -17,9 +17,14 @@ import app.rcstext.utils.SkinTone
 import app.rcstext.utils.colorFor
 import app.rcstext.utils.mixColors
 import app.rcstext.utils.readableTextColor
+import app.rcstext.utils.isNight
+import app.rcstext.utils.minutesNow
+import org.json.JSONArray
 import org.json.JSONObject
 
 private val ONLY_HERE = setOf("backup_folder", "last_backup", "last_folder_backup", "folder_backup_failed", "sms_refusal_shown", "default_sim", "delete_codes_since")
+
+private val STARTER_TEMPLATES = listOf("On my way", "Can't talk right now, I'll text you later", "I'll call you back soon")
 
 /** Until the user makes a list of their own. */
 private const val STARTER_SPAM_WORDS = "unpaid toll\ngift card\nfinal notice\nclaim your\npre-approved\nact now\nyou have won\nyour package\nremote job\ncrypto"
@@ -423,6 +428,27 @@ class AppSettings(context: Context) {
     var alertRepeatMinutes: Int
         get() = stored.getInt("alert_repeat_minutes", 5)
         set(value) = stored.edit().putInt("alert_repeat_minutes", value).apply()
+    /** Rings even when the phone is silent, see MessageNotifier.urgentChannel. */
+    fun isUrgent(conversationId: String): Boolean = stored.getBoolean("urgent_$conversationId", false)
+    fun setUrgent(conversationId: String, isUrgent: Boolean) = stored.edit().apply { if (isUrgent) putBoolean("urgent_$conversationId", true) else remove("urgent_$conversationId") }.apply()
+
+    var hasQuietHours: Boolean
+        get() = stored.getBoolean("quiet_hours", false)
+        set(value) = stored.edit().putBoolean("quiet_hours", value).apply()
+    /** In minutes since midnight. */
+    var quietStart: Int
+        get() = stored.getInt("quiet_start", 22 * 60)
+        set(value) = stored.edit().putInt("quiet_start", value).apply()
+    var quietEnd: Int
+        get() = stored.getInt("quiet_end", 7 * 60)
+        set(value) = stored.edit().putInt("quiet_end", value).apply()
+    fun isQuietNow(): Boolean = hasQuietHours && isNight(minutesNow(), quietStart, quietEnd)
+
+    /** Texts to send again and again, in the user's order. */
+    var templates: List<String>
+        get() = stored.getString("templates", null)?.let { JSONArray(it) }?.let { list -> List(list.length(), list::getString) } ?: STARTER_TEMPLATES
+        set(value) = stored.edit().putString("templates", JSONArray(value).toString()).apply()
+
     var quickCompose: Boolean
         get() = stored.getBoolean("quick_compose", false)
         set(value) = stored.edit().putBoolean("quick_compose", value).apply()

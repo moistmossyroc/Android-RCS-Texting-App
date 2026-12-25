@@ -12,6 +12,7 @@ import app.rcstext.app
 import app.rcstext.notify.ChatsWidget
 import app.rcstext.utils.clockLabel
 import app.rcstext.utils.isNight
+import app.rcstext.utils.minutesNow
 import java.time.LocalTime
 
 /** Stored by position. */
@@ -39,7 +40,7 @@ object DayAndNight : Application.ActivityLifecycleCallbacks {
 private fun AppSettings.isNightNow(configuration: Configuration): Boolean = when (autoTheme) {
     AutoTheme.OFF -> isNightThemeInUse
     AutoTheme.ANDROID -> configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-    AutoTheme.HOURS -> isNight(LocalTime.now().let { it.hour * 60 + it.minute }, nightStart, nightEnd)
+    AutoTheme.HOURS -> isNight(minutesNow(), nightStart, nightEnd)
 }
 
 /** Colors changed by hand belong to the theme in use, so they are still there the next day. True when it switched. */
@@ -98,7 +99,7 @@ private fun Activity.themeSample(theme: LookTheme): View {
 }
 
 /** A time of day, in minutes since midnight. */
-private fun Activity.chooseClock(title: String, current: Int, onChosen: (Int) -> Unit) {
+fun Activity.chooseClock(title: String, current: Int, onChosen: (Int) -> Unit) {
     val palette = currentPalette()
     fun wheel(names: List<String>, first: Int) = WheelPicker(this, palette, names, first) {}
     val wheels = listOf(wheel(List(12) { if (it == 0) "12" else "$it" }, current / 60 % 12), wheel(List(60) { "%02d".format(it) }, current % 60), wheel(listOf("AM", "PM"), current / 720))

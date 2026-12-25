@@ -64,7 +64,10 @@ data class MessageTrace(val id: String, val sentAt: Long, val isIncoming: Boolea
 /** What was deleted in one go, and can be brought back until it is thrown out. */
 data class TrashEntry(val batch: Long, val chatName: String, val isWholeChat: Boolean, val deletedAt: Long, val messageCount: Int, val fileCount: Int, val conversationId: String)
 
-data class Reminder(val message: Message, val chatName: String)
+/** With [onlyUnanswered] it is dropped once the other side writes back. */
+data class Reminder(val message: Message, val chatName: String, val onlyUnanswered: Boolean = false) {
+    val title: String get() = if (onlyUnanswered) "No reply yet" else "Reminder"
+}
 
 /** How the saved files are sorted. */
 enum class SavedKind(val label: String) { PHOTOS("Photos"), VIDEOS("Videos"), OTHER("Files") }

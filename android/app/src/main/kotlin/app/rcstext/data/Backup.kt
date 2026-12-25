@@ -62,7 +62,7 @@ internal class RestoredFiles(private val folder: File, private val onProgress: (
     /** Adds the messages. Files that turn out to belong to none of them go again. */
     fun finish(store: MessageStore, database: File): Int {
         check(database.exists()) { "no messages in it" }
-        val restored = store.addFrom(database, newNames)
+        val restored = store.addFrom(database, newNames) { File(folder, it).exists() }
         database.delete()
         written.filterNot { store.isFileUsed(it.name) }.forEach { it.delete() }
         return restored

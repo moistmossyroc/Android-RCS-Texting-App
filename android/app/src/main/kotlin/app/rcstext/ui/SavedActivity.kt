@@ -1,6 +1,8 @@
 package app.rcstext.ui
 
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.text.format.Formatter
 import android.view.Gravity
@@ -37,7 +39,7 @@ class SavedActivity : Activity() {
             addView(FrameLayout(context).apply { addView(list) }, LinearLayout.LayoutParams(MATCH, 0, 1f))
         }
         setScreen(palette, pageToolbar(palette, "Saved on This Phone"), content)
-        tabs.show(savedInstanceState?.getInt(OPEN_TAB) ?: 0)
+        tabs.show(savedInstanceState?.getInt(OPEN_TAB) ?: intent.getIntExtra(OPEN_TAB, 0))
     }
 
     override fun onSaveInstanceState(state: Bundle) { super.onSaveInstanceState(state); state.putInt(OPEN_TAB, tabs.open) }
@@ -77,7 +79,10 @@ class SavedActivity : Activity() {
         )
     }
 
-    private companion object { const val OPEN_TAB = "tab" }
+    companion object {
+        private const val OPEN_TAB = "tab"
+        fun chatsIntent(context: Context): Intent = Intent(context, SavedActivity::class.java).putExtra(OPEN_TAB, SavedKind.entries.size)
+    }
 }
 
 /** Behind holding a saved photo or file. With [saved], it also leads to the message it came with. */

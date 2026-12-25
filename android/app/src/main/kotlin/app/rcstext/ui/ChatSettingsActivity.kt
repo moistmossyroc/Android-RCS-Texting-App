@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
 import app.rcstext.app
 import app.rcstext.model.Conversation
 
@@ -46,6 +47,14 @@ class ChatSettingsActivity : Activity(), ShowsChat {
             askText("Name for this chat (empty for the original)", chat.name) { app.repository.rename(id, it); recreate() }
         }
         page.section("Notifications")
+        val urgentHint = if (settings.isUrgent(id) && !app.notifier.canPassDoNotDisturb) "Rings when the phone is silent, but not yet during Do Not Disturb. Turn that on below."
+        else "Rings at your alarm volume and lights up the screen, also when the phone is silent, during Do Not Disturb and in your quiet hours."
+        page.switch("Emergency Contact", settings.isUrgent(id), urgentHint) { isOn ->
+            settings.setUrgent(id, isOn)
+            if (isOn && chat.isMuted) app.repository.setMuted(listOf(id), false)
+            if (isOn && !app.notifier.canPassDoNotDisturb) askForDoNotDisturb()
+        }
+        if (settings.isUrgent(id) && !app.notifier.canPassDoNotDisturb) page.row("Allow During Do Not Disturb", summary = "Android asks for this once, for the whole app.") { askForDoNotDisturb() }
         page.row("Vibration", chatVibrationName(settings.chatVibration(id))) {
             chooseVibration(settings.chatVibration(id), canFollow = true) { chosen ->
                 settings.setChatVibration(id, chosen)
@@ -73,6 +82,14 @@ class ChatSettingsActivity : Activity(), ShowsChat {
         page.switch("Blocklist", chat.isBlocked, "Hide this chat and its notifications. Google Messages still shows it.") { app.repository.setBlocked(listOf(id), it) }
         page.show()
     }
+
+    private fun askForDoNotDisturb() {
+        showToast("Turn on MMR Messages")
+        runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }.onFailure { showToast("Couldn't open that page") }
+    }
+
+    /** Back from Android's page, where the permission may have been given. */
+    override fun onRestart() { super.onRestart(); recreate() }
 
     @Deprecated("The replacement needs androidx.activity, which this app does without")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

@@ -9,6 +9,8 @@ import android.app.Person
 import android.app.RemoteInput
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Bundle
 import androidx.core.app.NotificationCompat
@@ -47,7 +49,7 @@ class MessageNotifier(private val context: Context) {
         if (channelOf(CHANNEL)?.id?.contains('#') != true) applyAlertSettings(null)
         showQuickCompose()
         manager.createNotificationChannel(
-            NotificationChannel(SILENT_CHANNEL, "Unknown contacts, silent", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(SILENT_CHANNEL, "Silent", NotificationManager.IMPORTANCE_LOW),
         )
     }
 
@@ -110,7 +112,7 @@ class MessageNotifier(private val context: Context) {
         val isPrivate = context.app.repository.isPrivate(message.conversationId)
         val text = if (settings.showTextInAlerts && !isPrivate) message.previewText else "Tap to see the message"
         manager.notify(id, Notification.Builder(context, channelFor(null)).setSmallIcon(R.drawable.ic_message).setColor(settings.accentColor)
-            .setContentTitle(if (settings.showContactInAlerts && !isPrivate && reminder.chatName.isNotEmpty()) "Reminder: ${reminder.chatName}" else "Reminder").setContentText(text)
+            .setContentTitle(if (settings.showContactInAlerts && !isPrivate && reminder.chatName.isNotEmpty()) "${reminder.title}: ${reminder.chatName}" else reminder.title).setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text)).setCategory(Notification.CATEGORY_REMINDER).setContentIntent(openIntent(message.conversationId, id, message)).setAutoCancel(true).build())
     }
 
@@ -130,6 +132,7 @@ class MessageNotifier(private val context: Context) {
         val unknownAlerts = if (isUnknown) settings.unknownAlerts else UnknownAlerts.NORMAL
         if (unknownAlerts == UnknownAlerts.NONE) return
         val conversationId = conversation?.id
+        val isLoud = unknownAlerts == UnknownAlerts.NORMAL && !isQuiet(conversationId)
         val notificationId = notificationId(conversationId ?: title)
         val contact = conversation?.takeIf { !it.isGroup }?.let { context.app.contacts.find(it.addressKey) }
         val showContact = settings.showContactInAlerts
@@ -140,7 +143,7 @@ class MessageNotifier(private val context: Context) {
         val style = Notification.MessagingStyle(Person.Builder().setName("Me").build())
             .addMessage(shownText, sentAt, Person.Builder().setName(shownSender).setIcon(picture).build())
         if (sender != title && showContact) style.setConversationTitle(title).setGroupConversation(true)
-        val notification = Notification.Builder(context, if (unknownAlerts == UnknownAlerts.SILENT) SILENT_CHANNEL else channelFor(conversationId))
+        val notification = Notification.Builder(context, if (isLoud) loudChannel(conversationId) else SILENT_CHANNEL)
             .setSmallIcon(settings.alertIcon.drawable)
             .setColor(settings.accentColor)
             .setStyle(style)
@@ -160,41 +163,74 @@ class MessageNotifier(private val context: Context) {
             }
         }.take(if (detail == null) MAX_BUTTONS else MAX_BUTTONS - 1).forEach(notification::addAction)
         conversationId?.let { notification.addExtras(carExtras(it, notificationId)) }
-        post(notificationId, notification, isLoud = unknownAlerts == UnknownAlerts.NORMAL)
+        post(notificationId, notification, isLoud, isUrgent(conversationId))
         EventLog.add("our notification posted")
-        if (settings.quickReply == QuickReply.BY_ITSELF && conversationId != null && unknownAlerts == UnknownAlerts.NORMAL) popUp(conversationId, text)
+        if (settings.quickReply == QuickReply.BY_ITSELF && conversationId != null && isLoud) popUp(conversationId, text)
     }
 
     /** Says nothing about who or what. Its buttons would work without unlocking, so it has none. */
     private fun showLocked(conversationId: String?, title: String, sentAt: Long) {
         val id = notificationId(conversationId ?: title)
-        post(id, Notification.Builder(context, channelFor(null)).setSmallIcon(R.drawable.ic_lock).setColor(context.app.settings.accentColor)
+        val isLoud = !isQuiet(conversationId)
+        post(id, Notification.Builder(context, if (!isLoud) SILENT_CHANNEL else if (isUrgent(conversationId)) urgentChannel() else channelFor(null)).setSmallIcon(R.drawable.ic_lock).setColor(context.app.settings.accentColor)
             .setContentTitle("Locked chat").setContentText("New message").setWhen(sentAt).setShowWhen(true).setCategory(Notification.CATEGORY_MESSAGE)
-            .setContentIntent(openIntent(conversationId, id)).setAutoCancel(true), isLoud = true)
+            .setContentIntent(openIntent(conversationId, id)).setAutoCancel(true), isLoud, isUrgent(conversationId))
         EventLog.add("our notification posted, for a locked chat")
     }
 
-    private fun post(id: Int, alert: Notification.Builder, isLoud: Boolean) {
+    private fun isUrgent(conversationId: String?): Boolean = conversationId != null && context.app.settings.isUrgent(conversationId)
+
+    /** During the user's quiet hours alerts still come, without a sound. */
+    private fun isQuiet(conversationId: String?): Boolean = context.app.settings.isQuietNow() && !isUrgent(conversationId)
+
+    private fun loudChannel(conversationId: String?): String = if (isUrgent(conversationId)) urgentChannel() else channelFor(conversationId)
+
+    val canPassDoNotDisturb: Boolean get() = manager.isNotificationPolicyAccessGranted
+
+    /**
+     * Plays as an alarm, so a silent phone rings too. Getting through Do Not Disturb takes a permission, and Android only
+     * looks at that when the channel is made. So there is one for each case.
+     */
+    private fun urgentChannel(): String {
+        val canPass = canPassDoNotDisturb
+        val key = if (canPass) URGENT_ALWAYS else URGENT
+        channelOf(key)?.let { return it.id }
+        val old = channelOf(if (canPass) URGENT else URGENT_ALWAYS)
+        val alarm = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+        val sound = old?.sound?.takeIf(::canPlay) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val channel = NotificationChannel("$key#${System.currentTimeMillis()}", "Emergency contacts", NotificationManager.IMPORTANCE_HIGH).apply {
+            setSound(sound, alarm)
+            enableVibration(true)
+            vibrationPattern = URGENT_VIBRATION
+            setBypassDnd(canPass)
+        }
+        manager.createNotificationChannel(channel)
+        old?.let { manager.deleteNotificationChannel(it.id) }
+        return channel.id
+    }
+
+    private fun post(id: Int, alert: Notification.Builder, isLoud: Boolean, isUrgent: Boolean) {
         val settings = context.app.settings
         val postedAt = System.currentTimeMillis()
         manager.notify(id, alert.addExtras(Bundle().apply { putLong(AlertRepeatReceiver.EXTRA_POSTED, postedAt) }).build())
         if (!isLoud) return
         if (settings.alertRepeats > 0) AlertRepeatReceiver.schedule(context, id, postedAt, settings.alertRepeats)
-        if (settings.wakesScreen) wakeScreen()
+        if (settings.wakesScreen || isUrgent) wakeScreen(isUrgent)
     }
 
     /** The only way without covering the lock screen. Android marks it as old but has nothing in its place. */
     @Suppress("DEPRECATION")
-    private fun wakeScreen() {
+    private fun wakeScreen(isUrgent: Boolean) {
         val power = context.getSystemService(PowerManager::class.java)
-        val isAllowed = manager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL // not during Do Not Disturb
+        val isAllowed = isUrgent || manager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL // not during Do Not Disturb
         if (!power.isInteractive && isAllowed) power.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "rcstext:alert").acquire(SCREEN_ON_MS)
     }
 
     /** Android's own settings screen for this chat's sound, vibration and pop-up. The chat gets its own channel for it. */
     fun settingsIntent(conversation: Conversation?): Intent {
-        if (conversation != null && channelOf(CHAT_CHANNEL + conversation.id) == null) applyAlertSettings(conversation)
-        val channel = channelFor(conversation?.id)
+        val isUrgent = isUrgent(conversation?.id)
+        if (!isUrgent && conversation != null && channelOf(CHAT_CHANNEL + conversation.id) == null) applyAlertSettings(conversation)
+        val channel = loudChannel(conversation?.id)
         return Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
             .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).putExtra(Settings.EXTRA_CHANNEL_ID, channel)
     }
@@ -364,6 +400,9 @@ class MessageNotifier(private val context: Context) {
         const val CHANNEL = "messages"
         const val CHAT_CHANNEL = "chat_"
         const val SILENT_CHANNEL = "unknown_silent"
+        const val URGENT = "urgent"
+        const val URGENT_ALWAYS = "urgent_always"
+        val URGENT_VIBRATION = longArrayOf(0, 500, 200, 500, 200, 800)
         const val DUPLICATE_WINDOW_MS = 120_000L
         const val MAX_KEYS = 300
         const val SCREEN_ON_MS = 5_000L

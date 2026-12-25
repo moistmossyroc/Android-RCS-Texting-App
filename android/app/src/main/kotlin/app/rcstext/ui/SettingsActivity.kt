@@ -89,6 +89,7 @@ class SettingsActivity : Activity() {
             }
         }
         app.repository.load({ it.pictureTextCounts() }) { (read, left) -> words.text = if (left == 0) "Search also looks in ${countOf(read, "picture")}." else "${countOf(read, "picture")} read, %,d to go. The rest follows while the phone charges.".format(left) }
+        row("Clean Up", summary = "Large files, copies, and what takes the most space.") { open(CleanUpActivity::class.java) }
         row("Trash", summary = "Deleted messages and chats, for $TRASH_DAYS days.") { open(TrashActivity::class.java) }
         row("Look for Missing Messages", summary = lastCheckLine()) { chooseCheck() }
         app.repository.load({ it.summary() to it.mediaSummary() }) { (messages, media) ->
@@ -159,6 +160,7 @@ class SettingsActivity : Activity() {
         row("Signatures", summary = settings.signature) {
             askText("Signature", settings.signature) { settings.signature = it; recreate() }
         }
+        row("Templates", summary = "Texts you send often. In a chat they are behind the plus.") { editTemplates() }
         switch("Play Sent Sound", settings.playSentSound) { settings.playSentSound = it }
         switch("Play Received Sound", settings.playReceivedSound, "For messages that come in while you have their chat open.") { settings.playReceivedSound = it }
         switch("Close Keyboard after Sending", settings.closeKeyboardAfterSending) { settings.closeKeyboardAfterSending = it }

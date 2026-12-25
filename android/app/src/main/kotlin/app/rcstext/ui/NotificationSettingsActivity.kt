@@ -10,6 +10,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import app.rcstext.app
 import app.rcstext.utils.Vibration
+import app.rcstext.utils.clockLabel
 import app.rcstext.utils.vibrationName
 
 class NotificationSettingsActivity : Activity() {
@@ -35,6 +36,11 @@ class NotificationSettingsActivity : Activity() {
         page.switch("Wake the Screen", settings.wakesScreen, "Lights up for a few seconds. Never for silent or muted chats.") { settings.wakesScreen = it }
         page.choice("Repeat", listOf(0, 1, 2, 3, 5, 10), settings.alertRepeats, { when (it) { 0 -> "Off"; 1 -> "Once"; else -> "$it times" } }, "Rings again until you open, answer or swipe away the alert.") { settings.alertRepeats = it }
         if (settings.alertRepeats > 0) page.choice("Repeat After", listOf(1, 2, 5, 10, 15, 30), settings.alertRepeatMinutes, { if (it == 1) "1 minute" else "$it minutes" }) { settings.alertRepeatMinutes = it }
+        page.switch("Quiet Hours", settings.hasQuietHours, "Alerts still come, but without sound, vibration or popup. Emergency contacts ring. You choose those in each chat's settings.") { settings.hasQuietHours = it }
+        if (settings.hasQuietHours) {
+            page.row("Quiet From", clockLabel(settings.quietStart)) { chooseClock("Quiet From", settings.quietStart) { settings.quietStart = it; recreate() } }
+            page.row("Quiet Until", clockLabel(settings.quietEnd)) { chooseClock("Quiet Until", settings.quietEnd) { settings.quietEnd = it; recreate() } }
+        }
         page.switch("Hide Google Messages' Notifications", settings.hideGoogleNotifications, "When off, you may see each message twice.") {
             settings.hideGoogleNotifications = it
         }
