@@ -26,7 +26,9 @@ object DayAndNight : Application.ActivityLifecycleCallbacks {
     override fun onActivityPreCreated(activity: Activity, savedInstanceState: Bundle?) = follow(activity)
     override fun onActivityPreStarted(activity: Activity) = follow(activity)
 
-    private fun follow(activity: Activity) { if (activity.app.settings.followDayAndNight(activity.resources.configuration) || activity.app.settings.followWallpaper(activity)) ChatsWidget.refresh(activity) }
+    private fun follow(activity: Activity) {
+        activity.app.settings.followTime()
+        if (activity.app.settings.followDayAndNight(activity.resources.configuration) || activity.app.settings.followWallpaper(activity)) ChatsWidget.refresh(activity) }
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
     override fun onActivityStarted(activity: Activity) = Unit

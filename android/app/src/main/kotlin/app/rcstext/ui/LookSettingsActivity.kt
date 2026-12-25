@@ -55,6 +55,20 @@ class LookSettingsActivity : Activity() {
             }
         }) { settings.barCircle = it }
         page.themeColors("Theme Colors", settings.accentColor, settings.highlightColor, ::chooseThemeColors)
+        val buttonSummary = if (settings.buttonColor == 0) "Icons in menus. Automatic: white or black, whichever is easier to see." else "Icons in menus. Made lighter or darker where it would be hard to see."
+        page.row("Secondary Buttons", summary = buttonSummary, atEnd = dot(palette.button)) {
+            pickColor("Secondary Buttons", palette.button, { color ->
+                row().apply {
+                    val shown = palette.copy(ownButton = color).button
+                    background = panelBackground(palette, 10)
+                    setPadding(dp(18), dp(12), dp(18), dp(12))
+                    listOf(R.drawable.ic_schedule, R.drawable.ic_delete, R.drawable.ic_settings).forEach { icon ->
+                        addView(ImageView(context).apply { setImageResource(icon); imageTintList = ColorStateList.valueOf(shown) }, LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(18) })
+                    }
+                    addView(label("In a menu", 17, palette.text))
+                }
+            }) { settings.buttonColor = it }
+        }
         page.bubbleColors(bubbles) {
             showBubbleColorDialog(bubbles, onReset = {
                 settings.receivedBubbleColor = 0
@@ -83,6 +97,10 @@ class LookSettingsActivity : Activity() {
                 }
             }
         }
+        page.section("Bars")
+        page.switch("Frosted Bars", settings.frostedBars, "Messages and chats show through the top bar, blurred, as you scroll.") { settings.frostedBars = it }
+        page.switch("Follow the Time of Day", settings.barsFollowTime, "Rosy in the morning, your own color by day, violet at dusk and deep blue at night.") { settings.barsFollowTime = it }
+        page.switch("Floating Text Field", settings.pillTextField, "Where you type is a rounded field of its own, with a round Send button.") { settings.pillTextField = it }
         page.section("Chat Background")
         page.row("Picture", if (settings.wallpaperSince == 0L) "None" else "Yours", "Behind the messages of every chat without a picture of its own. The copy stays in this app.") {
             if (settings.wallpaperSince == 0L) pickWallpaper(PICK_WALLPAPER)

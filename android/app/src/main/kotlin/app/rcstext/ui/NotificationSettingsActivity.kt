@@ -8,7 +8,11 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.ImageView
 import android.widget.LinearLayout
+import app.rcstext.R
 import app.rcstext.app
+import app.rcstext.notify.NewMessageTile
+import app.rcstext.notify.QuietTile
+import app.rcstext.notify.offerTile
 import app.rcstext.utils.Vibration
 import app.rcstext.utils.clockLabel
 import app.rcstext.utils.vibrationName
@@ -41,6 +45,10 @@ class NotificationSettingsActivity : Activity() {
             page.row("Quiet From", clockLabel(settings.quietStart)) { chooseClock("Quiet From", settings.quietStart) { settings.quietStart = it; recreate() } }
             page.row("Quiet Until", clockLabel(settings.quietEnd)) { chooseClock("Quiet Until", settings.quietEnd) { settings.quietEnd = it; recreate() } }
         }
+        page.section("Quick Settings")
+        page.row("Add a New Message Button", summary = "To the panel you pull down from the top.") { offerTile(NewMessageTile::class.java, "New message", R.drawable.ic_new, ::showToast) }
+        page.row("Add a Quiet Button", summary = "One tap silences all alerts until ${clockLabel(settings.quietEnd)}, except from emergency contacts. Another tap ends it.") { offerTile(QuietTile::class.java, "Quiet messages", R.drawable.ic_moon, ::showToast) }
+        page.section("Google Messages")
         page.switch("Hide Google Messages' Notifications", settings.hideGoogleNotifications, "When off, you may see each message twice.") {
             settings.hideGoogleNotifications = it
         }
@@ -51,6 +59,12 @@ class NotificationSettingsActivity : Activity() {
             runCatching { startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, "com.google.android.apps.messaging")) }
                 .onFailure { showToast("Couldn't open that page") }
         }
+        page.section("Floating Bubbles")
+        page.switch("Chat Bubbles", settings.chatBubbles, "New messages can float over other apps. Hold a chat's name for Float This Chat. Never for locked chats.") {
+            settings.chatBubbles = it
+            if (it && !app.notifier.bubbles.isAllowed) openBubbleSettings()
+        }
+        if (settings.chatBubbles) page.row("Allow Bubbles", if (app.notifier.bubbles.isAllowed) "On" else "Off", "Android decides which chats may. On Samsung, also set Settings > Notifications > Advanced settings > Floating notifications to Bubbles.", onClick = ::openBubbleSettings)
         page.section("Quick Reply")
         page.choice("Popup", QuickReply.entries, settings.quickReply, { it.label }, "Answer in a small window without leaving what you are doing.") {
             settings.quickReply = it
@@ -69,4 +83,8 @@ class NotificationSettingsActivity : Activity() {
         page.switch("Show Message Text", settings.showTextInAlerts) { settings.showTextInAlerts = it }
         page.show()
     }
+}
+
+fun Activity.openBubbleSettings() {
+    runCatching { startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) }.onFailure { showToast("Couldn't open that page") }
 }

@@ -134,6 +134,7 @@ class MessageActions(private val activity: Activity) {
             fun item(icon: Int, name: String, action: () -> Unit) = add(BarAction(icon, name) { onDone(); action() })
             if (onReact != null) item(R.drawable.ic_react, "React", onReact)
             if (chosen.any { it.text.isNotEmpty() }) item(R.drawable.ic_copy, "Copy") { copy(chosen) }
+            if (chosen.any { it.text.isNotBlank() }) item(R.drawable.ic_speaker, "Read aloud") { activity.readAloud(chosen.sortedBy { it.sentAt }) }
             if (single != null && !single.isUnsent) item(R.drawable.ic_schedule, "Remind me") { activity.chooseReminder(single) }
             if (single != null && !single.isUnsent) item(R.drawable.ic_pin, "Pin to the top") { activity.choosePinTime(single) }
             item(R.drawable.ic_lock, if (lock) "Lock" else "Unlock") { repository.setLocked(ids, lock) }

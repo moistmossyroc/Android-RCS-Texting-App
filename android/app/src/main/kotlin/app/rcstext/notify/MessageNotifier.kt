@@ -123,6 +123,23 @@ class MessageNotifier(private val context: Context) {
             .setContentText("Check that the folder is still there and has room.").setContentIntent(open).setAutoCancel(true).build())
     }
 
+    val bubbles = ChatBubbles(context)
+
+    private var floated = "" // a chat that is on its way into a bubble
+    private var floatedAt = 0L
+
+    /** The user asked for this chat to float. */
+    fun float(chat: Conversation) {
+        floated = chat.id
+        floatedAt = SystemClock.elapsedRealtime()
+        val name = chat.name.ifEmpty { "Unknown" }
+        val style = Notification.MessagingStyle(Person.Builder().setName("Me").build()).addMessage(chat.preview.ifEmpty { "Open chat" }, chat.lastMessageAt, Person.Builder().setName(name).build())
+        val alert = Notification.Builder(context, SILENT_CHANNEL).setSmallIcon(context.app.settings.alertIcon.drawable).setStyle(style)
+            .setCategory(Notification.CATEGORY_MESSAGE).setContentIntent(openIntent(chat.id, notificationId(chat.id))).setAutoCancel(true)
+        bubbles.addTo(alert, chat, isOpen = true)
+        manager.notify(notificationId(chat.id), alert.build())
+    }
+
     /** Quick reply is only offered when we know exactly which chat it belongs to. */
     fun show(title: String, sender: String, text: String, sentAt: Long, conversation: Conversation?, isPrivate: Boolean = false) {
         // Asked by id: not every way to find a chat brings its options along.
@@ -150,6 +167,8 @@ class MessageNotifier(private val context: Context) {
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setAutoCancel(true)
             .setContentIntent(if (conversationId != null && settings.quickReply == QuickReply.ON_TAP) popupIntent(conversationId, notificationId, text) else openIntent(conversationId, notificationId))
+        // A bubble shows who it is, so not when alerts mustn't.
+        if (settings.chatBubbles && showContact && conversation != null && !conversation.isNotes) bubbles.addTo(notification, conversation)
         // Android shows three buttons at most, so this one takes the place of the last.
         val detail = detailAction(text, notificationId)
         detail?.let(notification::addAction)
@@ -289,7 +308,9 @@ class MessageNotifier(private val context: Context) {
     private fun channelFor(conversationId: String?): String =
         (conversationId?.let { channelOf(CHAT_CHANNEL + it) } ?: channelOf(CHANNEL))?.id ?: CHANNEL
 
-    fun dismiss(conversation: Conversation) {
+    fun dismiss(conversation: Conversation, evenIfFloating: Boolean = false) {
+        // Taking the alert away would take the bubble with it, and the full-size chat is still open for a moment.
+        if (!evenIfFloating && conversation.id == floated && SystemClock.elapsedRealtime() - floatedAt < FLOATS_AFTER_MS) return
         manager.cancel(notificationId(conversation.id))
         manager.cancel(notificationId(conversation.name))
     }
@@ -405,6 +426,7 @@ class MessageNotifier(private val context: Context) {
         val URGENT_VIBRATION = longArrayOf(0, 500, 200, 500, 200, 800)
         const val DUPLICATE_WINDOW_MS = 120_000L
         const val MAX_KEYS = 300
+        const val FLOATS_AFTER_MS = 5_000L
         const val SCREEN_ON_MS = 5_000L
         const val MAX_BUTTONS = 3
         const val PROBLEM_CHANNEL = "bridge_problem"

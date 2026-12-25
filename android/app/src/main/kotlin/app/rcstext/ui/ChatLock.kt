@@ -115,6 +115,7 @@ class LockCover(private val activity: Activity, private val chatId: String, priv
 fun Activity.changeLock(chatIds: List<String>, isLocked: Boolean, onDone: () -> Unit) = ChatLock.ask(this, if (isLocked) "Lock with this" else "Remove the lock") {
     chatIds.forEach(ChatLock::open)
     app.repository.setPrivate(chatIds, isLocked)
+    if (isLocked) app.notifier.bubbles.forget(chatIds)
     showToast(if (isLocked) "Locked. It closes when the screen goes off." else "Lock removed")
     onDone()
 }

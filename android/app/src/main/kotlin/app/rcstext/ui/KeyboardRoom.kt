@@ -28,7 +28,7 @@ class KeyboardRoom(private val content: View, private val isSmooth: Boolean) : W
 
     private fun apply() {
         val bottom = maxOf(bars, keyboard - panelHeight(), held)
-        if (bottom != content.paddingBottom) content.setPadding(0, 0, 0, bottom)
+        if (bottom != content.paddingBottom) content.setPadding(0, content.paddingTop, 0, bottom)
     }
 
     private fun WindowInsetsAnimation.isKeyboard() = typeMask and WindowInsets.Type.ime() != 0

@@ -68,6 +68,7 @@ class ChatInfoActivity : Activity(), ShowsChat {
         page.row("Media", value = "$pictureCount", summary = "Photos, videos, links and files.") {
             startActivity(ChatMediaActivity.intent(this, chat.id))
         }
+        page.row("Chat Stats", summary = "How much, when, and who answers faster.") { startActivity(ChatStatsActivity.intent(this, chat.id)) }
         page.row("Add to Home Screen", summary = "Opens this chat with one tap.") { addToHomeScreen(chat) }
         page.row("Share This Chat", summary = "As a text file, or as a PDF with photos.") { shareChat(chat) }
         if (people.isNotEmpty()) page.section(if (people.size == 1) "Person in Chat" else "${people.size} People in Chat")

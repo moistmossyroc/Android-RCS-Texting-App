@@ -117,7 +117,7 @@ class ChatListActivity : Activity(), MessageRepository.Listener, SwipeTarget {
         if (app.settings.startListLower) reachHeader = ReachHeader(palette, titleWithVersion(), toolbar.getChildAt(0), ::openUnread).also { it.attachTo(list) }
         list.adapter = ConcatAdapter(listOfNotNull(reachHeader, chips.takeIf { app.settings.showFolders }, adapter))
         selectionBar = SelectionBar(this, palette, toolbar) { select(emptyList()) }
-        setScreen(palette, selectionBar.view, content)
+        setScreen(palette, selectionBar.view, content, list, hasTallTitle = reachHeader != null)
         savedInstanceState?.getStringArray(FILTER)?.let { (kind, folder) -> show(ChatFilter(ChatFilter.Kind.valueOf(kind), folder)) }
     }
 
@@ -222,6 +222,7 @@ class ChatListActivity : Activity(), MessageRepository.Listener, SwipeTarget {
             BarAction(R.drawable.ic_notes, Conversation.NOTES_NAME) {
                 app.repository.openNotes { if (!isDestroyed) startActivity(ThreadActivity.intent(this, Conversation.NOTES_ID)) }
             },
+            BarAction(R.drawable.ic_calendar, "On This Day") { startActivity(Intent(this, OnThisDayActivity::class.java)) },
             BarAction(R.drawable.ic_schedule, "Reminders") { startActivity(Intent(this, RemindersActivity::class.java)) },
             BarAction(R.drawable.ic_delete, "Trash") { startActivity(Intent(this, TrashActivity::class.java)) },
             BarAction(R.drawable.ic_settings, "Settings") { startActivity(Intent(this, SettingsActivity::class.java)) },

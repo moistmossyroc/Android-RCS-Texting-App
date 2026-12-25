@@ -44,6 +44,12 @@ fun readableTextColor(background: Int): Int {
     return if (luminance(background) > 0.36) 0xFF111111.toInt() else 0xFFFFFFFF.toInt()
 }
 
+/** How well two colors can be told apart: 1 not at all, 21 black on white. Small icons need 3, text 4.5. */
+fun contrast(one: Int, other: Int): Double = listOf(luminance(one), luminance(other)).sorted().let { (dark, light) -> (light + 0.05) / (dark + 0.05) }
+
+/** White or black, whichever stands out more. */
+fun clearestOn(background: Int): Int = listOf(-1, 0xFF111111.toInt()).maxBy { contrast(it, background) }
+
 /** The same chat always gets the same colour. */
 fun colorFor(key: String, palette: IntArray): Int = palette[Math.floorMod(key.hashCode(), palette.size)]
 
@@ -111,8 +117,7 @@ private const val ICON_CONTRAST = 3.5
 /** [color], moved toward white or black only as far as an icon needs to stand out on [background]. */
 fun visibleOn(color: Int, background: Int): Int {
     val target = if (luminance(background) < 0.18) -1 else 0xFF000000.toInt()
-    fun contrast(shown: Int): Double = listOf(luminance(shown), luminance(background)).sorted().let { (dark, light) -> (light + 0.05) / (dark + 0.05) }
-    return (0..10).map { mixColors(color, target, it / 10f) }.first { contrast(it) >= ICON_CONTRAST || it == target }
+    return (0..10).map { mixColors(color, target, it / 10f) }.first { contrast(it, background) >= ICON_CONTRAST || it == target }
 }
 
 /** "7:42 PM", without the day: the line above the messages has it. */

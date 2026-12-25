@@ -6,7 +6,6 @@ import android.graphics.ImageDecoder
 import app.rcstext.model.Attachment
 import app.rcstext.utils.EventLog
 import com.google.android.gms.tasks.Tasks
-import com.google.mlkit.common.MlKit
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -20,7 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class PictureReader(private val context: Context, private val store: MessageStore) {
     private val isBusy = AtomicBoolean()
     private val recognizer by lazy {
-        MlKit.initialize(context) // its own start-up is taken out, it would slow down every start of the app
+        MlKitStart.ensure(context)
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     }
 

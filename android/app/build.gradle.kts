@@ -39,8 +39,8 @@ android {
         applicationId = "app.rcstext"
         minSdk = 33
         targetSdk = 36
-        versionCode = 54
-        versionName = "0.35.1"
+        versionCode = 55
+        versionName = "0.36"
         ndk { abiFilters += "arm64-v8a" }
     }
     signingConfigs {
@@ -75,6 +75,9 @@ tasks.named("preBuild") { dependsOn(buildBridge, copySignInScript) }
 dependencies {
     implementation("androidx.recyclerview:recyclerview:1.3.0")
     implementation("com.google.mlkit:text-recognition:16.0.1") // finds words in pictures, on the phone itself
+    // Translates on the phone itself. Only a language is downloaded, once, after asking.
+    implementation("com.google.mlkit:translate:17.0.3")
+    implementation("com.google.mlkit:language-id:17.0.6")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20180813")
 }

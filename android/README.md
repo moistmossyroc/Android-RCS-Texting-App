@@ -314,6 +314,17 @@ Also: encrypted backup and restore, home computer sync.
 - **Split photos**: Google turns an RCS photo with a caption into two messages, and our own id can come back on both. `isCaptionOf` keeps the photo for the message that is really the photo. `joinSplitPhotos` fixed older ones once, and only where both pictures look the same (`utils/SamePicture.kt`).
 - **`renameChat`** (`ui/DetailLinks.kt`) for every chat. Queries that show a chat's name use `CHAT_NAME`, so search and alerts follow. Google's alerts are still matched by the original name.
 
+## New in 0.36
+
+- **Secondary buttons**: icons in menus use `Palette.button`. With no color picked it is white or black, whichever has more contrast (`clearestOn`). A picked color is lightened or darkened until it is clear (`visibleOn`).
+- **Bars**: frosted (`FrostedScreen`, a blurred copy of the list behind the bar, only as see-through as `glassShare` allows for readable text) and colored by time of day (`barColorAt`). Both off until switched on, like the floating text field.
+- **Bubbles**: `ChatBubbles` gives an alert its shortcut and bubble. `BubbleActivity` is `ThreadActivity` with another manifest entry. Never for locked chats. `MessageNotifier.dismiss` leaves a chat alone for a few seconds after Float This Chat, because taking its alert away closes the bubble.
+- **Quick Settings** (`notify/Tiles.kt`): New message, and Quiet messages, which overrides quiet hours until they would next change (`quietOverride`).
+- **Read aloud** (`ReadAloud`): only voices that work without internet.
+- **Translate** (`data/Languages.kt`, `ui/Translate.kt`): ML Kit on the phone. A language is about 30 MB, downloaded from Google once and only after asking. Text is never sent. Adds 8 MB to the app. ML Kit is started by `MlKitStart` only.
+- **Chat Stats** (`StatsCounter`, `BarChart`): counted fresh each time. All-chats numbers leave out locked, blocked and trashed chats.
+- **On This Day**: same date in earlier years, also without locked, blocked and trashed chats.
+
 ## Source control
 Local git only, started at 0.32. `.gitignore` keeps `test.keystore`, `session.json`, databases and APKs out. Without that key no update installs over
 the app, so keep a second copy of it somewhere else.

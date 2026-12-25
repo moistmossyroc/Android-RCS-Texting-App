@@ -65,8 +65,9 @@ class ReachHeader(private val palette: Palette, private val title: CharSequence,
             override fun onScrollStateChanged(view: RecyclerView, state: Int) {
                 if (state != RecyclerView.SCROLL_STATE_IDLE) return
                 val header = headerIn(view) ?: return
-                if (header.top == 0 || header.bottom <= 0) return
-                view.smoothScrollBy(0, if (header.bottom > header.height / 2) header.top else header.bottom)
+                val top = header.top - view.paddingTop
+                if (top == 0 || top + header.height <= 0) return
+                view.smoothScrollBy(0, if (-top < header.height / 2) top else top + header.height)
             }
         })
     }
@@ -74,7 +75,7 @@ class ReachHeader(private val palette: Palette, private val title: CharSequence,
     private fun headerIn(list: RecyclerView): View? = (list.layoutManager as LinearLayoutManager).findViewByPosition(0)
 
     private fun fade(list: RecyclerView) {
-        val shown = headerIn(list)?.let { (it.bottom.toFloat() / it.height).coerceIn(0f, 1f) } ?: 0f
+        val shown = headerIn(list)?.let { ((it.bottom - list.paddingTop).toFloat() / it.height).coerceIn(0f, 1f) } ?: 0f
         smallTitle.alpha = ((0.45f - shown) / 0.3f).coerceIn(0f, 1f)
         (headerIn(list) as? ViewGroup)?.let { header -> for (index in 0 until header.childCount) header.getChildAt(index).alpha = ((shown - 0.4f) / 0.5f).coerceIn(0f, 1f) }
     }

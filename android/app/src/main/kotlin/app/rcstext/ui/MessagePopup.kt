@@ -60,11 +60,11 @@ class MessagePopup(private val activity: Activity, private val palette: Palette)
         popup.width = minOf(content.measuredWidth, list.width - dp(12)) // the rest of the buttons can be scrolled to
         popup.height = content.measuredHeight
         val at = IntArray(2).also(message::getLocationInWindow)
-        val area = IntArray(2).also(list::getLocationInWindow)
+        val area = IntArray(2).also(list::getLocationInWindow).also { it[1] += list.paddingTop } // the list may start behind the bar
         val gap = dp(6)
         val above = at[1] - popup.height - gap
         val below = at[1] + message.height + gap
-        val lowest = area[1] + list.height - popup.height - gap
+        val lowest = area[1] + list.height - list.paddingTop - popup.height - gap
         // A bubble taller than the screen leaves no room above or below, so then it goes on top of it.
         val y = if (above >= area[1]) above else if (below <= lowest) below else area[1] + (list.height - popup.height) / 2
         val x = if (isIncoming) at[0] + dp(4) else at[0] + message.width - popup.width - dp(4)

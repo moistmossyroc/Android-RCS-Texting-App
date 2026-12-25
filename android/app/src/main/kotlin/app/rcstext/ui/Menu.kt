@@ -17,7 +17,7 @@ private fun Activity.menuRow(item: BarAction, palette: Palette, onClick: () -> U
     background = rippleRow(palette)
     if (item.icon != 0) addView(ImageView(context).apply {
         setImageResource(item.icon)
-        imageTintList = ColorStateList.valueOf(palette.highlight)
+        imageTintList = ColorStateList.valueOf(palette.button)
     }, LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(18) })
     addView(label(item.description, 17, palette.text))
     setOnClickListener { onClick() }

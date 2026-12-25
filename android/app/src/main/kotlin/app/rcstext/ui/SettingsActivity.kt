@@ -65,6 +65,7 @@ class SettingsActivity : Activity() {
             settings.quickCompose = it
             app.notifier.showQuickCompose()
         }
+        translationRows(this)
         switch("Mobile Contacts Only", settings.mobileContactsOnly, "When composing a new message, only show mobile contacts.") { settings.mobileContactsOnly = it }
     }
 
@@ -89,6 +90,7 @@ class SettingsActivity : Activity() {
             }
         }
         app.repository.load({ it.pictureTextCounts() }) { (read, left) -> words.text = if (left == 0) "Search also looks in ${countOf(read, "picture")}." else "${countOf(read, "picture")} read, %,d to go. The rest follows while the phone charges.".format(left) }
+        row("Chat Stats", summary = "Numbers about all your chats. Each chat has its own on its details page.") { startActivity(ChatStatsActivity.intent(this@SettingsActivity, null)) }
         row("Clean Up", summary = "Large files, copies, and what takes the most space.") { open(CleanUpActivity::class.java) }
         row("Trash", summary = "Deleted messages and chats, for $TRASH_DAYS days.") { open(TrashActivity::class.java) }
         row("Look for Missing Messages", summary = lastCheckLine()) { chooseCheck() }

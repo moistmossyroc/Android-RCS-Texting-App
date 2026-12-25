@@ -27,6 +27,7 @@
     <queries>
         <package android:name="com.google.android.apps.messaging" />
         <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
     </queries>
 
     <application
@@ -54,6 +55,10 @@
             android:exported="false"
             android:parentActivityName=".ui.ChatListActivity"
             android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ui.BubbleActivity" android:exported="false" android:allowEmbedded="true" android:resizeableActivity="true"
+            android:documentLaunchMode="always" android:excludeFromRecents="true" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ui.ChatStatsActivity" android:exported="false" />
+        <activity android:name=".ui.OnThisDayActivity" android:exported="false" />
         <activity android:name=".ui.NewChatActivity" android:exported="false" />
         <activity android:name=".ui.SearchActivity" android:exported="false" />
         <activity android:name=".ui.BlockedActivity" android:exported="false" />
@@ -109,6 +114,13 @@
         <receiver android:name=".notify.ScheduledSendReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
         </receiver>
+        <service android:name=".notify.NewMessageTile" android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:icon="@drawable/ic_new" android:label="New message">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".notify.QuietTile" android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:icon="@drawable/ic_moon" android:label="Quiet messages">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
         <receiver android:name=".notify.ReminderReceiver" android:exported="false" />
         <receiver android:name=".notify.DeliveryCheckReceiver" android:exported="false" />
         <service android:name=".notify.BackupJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />

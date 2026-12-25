@@ -9,6 +9,10 @@ import app.rcstext.R
 import app.rcstext.data.FolderBackupResult
 import app.rcstext.model.Conversation
 import app.rcstext.model.SimCard
+import app.rcstext.utils.nextTimeAt
+import app.rcstext.utils.isQuietAt
+import app.rcstext.utils.visibleOn
+import app.rcstext.utils.clearestOn
 import app.rcstext.utils.AccentRule
 import app.rcstext.utils.Vibration
 import app.rcstext.utils.RcsDownPlan
@@ -135,6 +139,37 @@ class AppSettings(context: Context) {
     var highlightColor: Int
         get() = stored.getInt("highlight", 0xFFE65100.toInt())
         set(value) = stored.edit().putInt("highlight", value).apply()
+    /** Of the icons in menus. 0: white or black, whichever is easier to see. */
+    var buttonColor: Int
+        get() = stored.getInt("button_color", 0)
+        set(value) = stored.edit().putInt("button_color", value).apply()
+    var frostedBars: Boolean
+        get() = stored.getBoolean("frosted_bars", false)
+        set(value) = stored.edit().putBoolean("frosted_bars", value).apply()
+    var pillTextField: Boolean
+        get() = stored.getBoolean("pill_field", false)
+        set(value) = stored.edit().putBoolean("pill_field", value).apply()
+    var barsFollowTime: Boolean
+        get() = stored.getBoolean("bars_by_time", false)
+        set(value) { stored.edit().putBoolean("bars_by_time", value).apply(); followTime() }
+
+    /** Once an hour is enough. Open screens notice by [version]. */
+    fun followTime() {
+        val wanted = if (barsFollowTime) minutesNow() / 60 * 60 + 30 else -1
+        if (wanted == barMinutes) return
+        barMinutes = wanted
+        version++
+    }
+
+    /** Opens chats in Android's own floating bubbles. */
+    var chatBubbles: Boolean
+        get() = stored.getBoolean("chat_bubbles", false)
+        set(value) = stored.edit().putBoolean("chat_bubbles", value).apply()
+
+    /** Empty: the language of the phone. */
+    var translateTo: String
+        get() = stored.getString("translate_to", "").orEmpty()
+        set(value) = stored.edit().putString("translate_to", value).apply()
     var textFont: TextFont
         get() = TextFont.entries[stored.getInt("text_font", TextFont.LIGHT.ordinal)]
         set(value) = stored.edit().putInt("text_font", value.ordinal).apply()
@@ -460,7 +495,16 @@ class AppSettings(context: Context) {
     var quietEnd: Int
         get() = stored.getInt("quiet_end", 7 * 60)
         set(value) = stored.edit().putInt("quiet_end", value).apply()
-    fun isQuietNow(): Boolean = hasQuietHours && isNight(minutesNow(), quietStart, quietEnd)
+
+    /** Set by the Quick Settings tile: quiet until then, or loud until then when it is negative. */
+    private var quietOverride: Long
+        get() = stored.getLong("quiet_override", 0)
+        set(value) = stored.edit().putLong("quiet_override", value).apply()
+    val quietUntil: Long get() = quietOverride.takeIf { it > System.currentTimeMillis() } ?: 0
+    fun isQuietNow(): Boolean = isQuietAt(System.currentTimeMillis(), quietOverride, hasQuietHours && isNight(minutesNow(), quietStart, quietEnd))
+
+    /** Until the quiet hours end the next time, so a forgotten tap is over by the morning. */
+    fun toggleQuiet() { quietOverride = nextTimeAt(quietEnd, System.currentTimeMillis()).let { if (isQuietNow()) -it else it } }
 
     /** Texts to send again and again, in the user's order. */
     var templates: List<String>
@@ -547,7 +591,7 @@ class AppSettings(context: Context) {
     }
 
     fun palette(configuration: Configuration): Palette =
-        if (backgroundColor == 0) palette(configuration, darkMode) else paletteOn(backgroundColor, accentColor).copy(highlight = highlightColor)
+        if (backgroundColor == 0) palette(configuration, darkMode) else paletteOn(backgroundColor, accentColor).copy(highlight = highlightColor, ownButton = buttonColor)
 
     fun palette(configuration: Configuration, mode: DarkMode): Palette {
         val systemIsDark = configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
@@ -557,7 +601,7 @@ class AppSettings(context: Context) {
                 Palette(accentColor, 0xFF17191C.toInt(), 0xFF2A2D31.toInt(), 0xFFF2F2F2.toInt(), 0xFFA0A4A8.toInt(), false)
             else -> Palette(accentColor, 0xFFFFFFFF.toInt(), 0xFFECEEF0.toInt(), 0xFF1A1A1A.toInt(), 0xFF6A6E73.toInt(), true)
         }
-        return palette.copy(highlight = highlightColor)
+        return palette.copy(highlight = highlightColor, ownButton = buttonColor)
     }
 
     /** Received messages carry the chat's color and sent ones are grey, unless chosen otherwise. */
@@ -593,8 +637,12 @@ data class BubbleColors(
 data class Palette(
     val accent: Int, val background: Int, val surface: Int, val text: Int, val dimText: Int, val isLight: Boolean,
     val highlight: Int = accent,
+    /** The user's color for [button], or 0. */
+    val ownButton: Int = 0,
 ) {
     val onAccent: Int get() = readableTextColor(accent)
+    /** Icons in menus and lists of actions. White or black unless the user picked a color, and always clear to see. */
+    val button: Int get() = if (ownButton == 0) clearestOn(background) else visibleOn(ownButton, background)
 
     companion object {
         val COLORS = intArrayOf(

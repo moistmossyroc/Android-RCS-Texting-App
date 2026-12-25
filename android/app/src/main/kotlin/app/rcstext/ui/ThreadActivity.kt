@@ -61,7 +61,7 @@ import app.rcstext.utils.startOfDay
 import app.rcstext.utils.textPercent
 import app.rcstext.utils.withQuote
 
-class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, ShowsChat {
+open class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, ShowsChat {
     override val shownChatId: String? get() = conversationId
     private lateinit var conversationId: String
     private lateinit var palette: Palette
@@ -154,7 +154,7 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
         strip.show()
         jumpTo = intent.getStringExtra(EXTRA_MESSAGE)
         selectionBar = SelectionBar(this, palette, header()) { select(emptyList()) }
-        keyboardRoom = setScreen(palette, selectionBar.view, content)
+        keyboardRoom = setScreen(palette, selectionBar.view, content, list)
         keyboardRoom.panelHeight = { if (photoPanel.isOpen) photoPanel.view.height else 0 }
         lockCover = LockCover(this, conversationId, ::startShowing)
         if (savedInstanceState == null) receiveShared()
@@ -229,7 +229,7 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
 
     /** From an alert there is no chat list behind this screen yet. */
     private fun goBack() {
-        if (isTaskRoot) startActivity(Intent(this, ChatListActivity::class.java))
+        if (isTaskRoot && !isLaunchedFromBubble) startActivity(Intent(this, ChatListActivity::class.java))
         finish()
     }
 
@@ -254,6 +254,11 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
         super.onResume()
         // Picked files would be lost, so then the new look waits.
         if (shownVersion != app.settings.version && strip.isEmpty) recreate()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) ReadAloud.stop()
+        super.onDestroy()
     }
 
     override fun onStop() {
@@ -371,10 +376,11 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
         plusButton.isEnabled = canSend
         adapter.setGroup(conversation.isGroup)
         drawSim()
-        app.notifier.dismiss(conversation)
+        if (!isLaunchedFromBubble) app.notifier.dismiss(conversation) // that would close the bubble this is in
     }
 
     private fun composer(): View = row().apply {
+        val isPill = app.settings.pillTextField
         setPadding(dp(2), dp(2), dp(2), dp(4))
         input = EditText(context).apply {
             textSize = app.settings.textSizeSp.toFloat()
@@ -427,10 +433,18 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
         sendButton = iconButton(R.drawable.ic_send, "Send, hold to send later", palette.dimText) { sendTypedText() }.apply {
             setOnLongClickListener { if (!isNotes) chooseSendTime(::sendTypedText); true }
         }
-        addView(plusButton, LinearLayout.LayoutParams(dp(46), dp(46)))
-        addView(input, stretch())
-        addView(typeButton, LinearLayout.LayoutParams(WRAP, dp(46)))
-        addView(sendButton, LinearLayout.LayoutParams(dp(50), dp(46)))
+        val field = if (isPill) row().apply { background = roundedShape(palette.surface, dp(24).toFloat()); elevation = dp(3).toFloat() } else this
+        field.addView(plusButton, LinearLayout.LayoutParams(dp(46), dp(46)))
+        field.addView(input, stretch())
+        field.addView(typeButton, LinearLayout.LayoutParams(WRAP, dp(46)))
+        if (isPill) {
+            setPadding(dp(8), dp(4), dp(8), dp(8))
+            clipToPadding = false
+            field.setPadding(0, dp(1), dp(8), dp(1))
+            addView(field, stretch().apply { marginEnd = dp(8) })
+            sendButton.elevation = dp(3).toFloat()
+        }
+        addView(sendButton, LinearLayout.LayoutParams(dp(if (isPill) 48 else 50), dp(if (isPill) 48 else 46)))
     }
 
     /** Filled in when the user fixed it, only outlined when it is picked automatically. */
@@ -478,7 +492,10 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
         showType()
         val isReady = canSend && (input.text.isNotBlank() || !strip.isEmpty)
         sendButton.isEnabled = isReady
-        sendButton.imageTintList = android.content.res.ColorStateList.valueOf(if (isReady) sendColor() else palette.dimText)
+        val color = if (isReady) sendColor() else palette.dimText
+        val isPill = app.settings.pillTextField
+        if (isPill) sendButton.background = ovalShape(if (isReady) color else palette.surface)
+        sendButton.imageTintList = android.content.res.ColorStateList.valueOf(if (isPill && isReady) readableTextColor(color) else color)
     }
 
     /** The user's own choice, or the color of the SIM it leaves from, or the chat's. */
@@ -733,6 +750,9 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
             if (!message.isUnsent) add(PopupAction(R.drawable.ic_schedule, "Remind me") { chooseReminder(message) })
             val pin = pinBar.pins.firstOrNull { it.message.id == message.id }
             if (!message.isUnsent) add(PopupAction(R.drawable.ic_pin, if (pin == null) "Pin to the top" else "Unpin") { if (pin == null) choosePinTime(message) else takePinOff(pin) })
+            if (ReadAloud.isReading) add(PopupAction(R.drawable.ic_stop, "Stop reading") { ReadAloud.stop() })
+            else if (message.text.isNotBlank()) add(PopupAction(R.drawable.ic_speaker, "Read aloud") { readAloud(listOf(message)) })
+            if (message.text.isNotBlank()) add(PopupAction(R.drawable.ic_translate, "Translate") { translate(message.text) })
             add(PopupAction(R.drawable.ic_info, "Show info") { actions.showInfo(message) })
             if (code == null) add(PopupAction(R.drawable.ic_select, "Select messages") { toggle(message, part) })
         }
@@ -847,7 +867,7 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
         /** For the widget: goes on top of an intent that already names this screen. */
         fun fillIn(conversationId: String): Intent = Intent().putExtra(EXTRA_CONVERSATION, conversationId)
         /** The data URI makes Android treat each chat's notification intent as a different one. */
-        fun intent(context: Context, conversationId: String, message: Message? = null): Intent = Intent(context, ThreadActivity::class.java)
+        fun intent(context: Context, conversationId: String, message: Message? = null, screen: Class<out ThreadActivity> = ThreadActivity::class.java): Intent = Intent(context, screen)
             .setData(android.net.Uri.fromParts("rcstext", conversationId, null))
             .putExtra(EXTRA_CONVERSATION, conversationId)
             .putExtra(EXTRA_MESSAGE, message?.id)

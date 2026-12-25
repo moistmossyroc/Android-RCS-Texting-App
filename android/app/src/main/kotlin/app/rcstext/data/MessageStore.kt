@@ -39,6 +39,12 @@ import app.rcstext.utils.looksLikeAddress
 import app.rcstext.utils.normalizeAddress
 import app.rcstext.utils.withoutOwnNumbers
 import java.time.LocalDate
+import app.rcstext.utils.startOfDay
+import app.rcstext.utils.StatsCounter
+import app.rcstext.utils.ChatStats
+import java.time.Year
+import java.time.ZoneId
+import java.time.Instant
 import java.util.UUID
 import kotlin.math.abs
 
@@ -1227,6 +1233,34 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
     fun incomingSince(time: Long): List<Message> =
         readableDatabase.rawQuery("SELECT * FROM messages WHERE is_incoming = 1 AND NOT $IN_TRASH AND sent_at >= $time ORDER BY sent_at DESC LIMIT 20", null).readAll { it.toMessage() }
 
+    /** Of one chat, or of all that aren't locked, blocked or in the trash. Goes through every message. */
+    fun statsOf(chatId: String?): ChatStats? {
+        val counter = StatsCounter(LocalDate.now())
+        val wanted = if (chatId == null) "NOT $IN_TRASH AND conversation_id != '${Conversation.NOTES_ID}' AND conversation_id NOT IN ($PRIVATE_CHATS) AND conversation_id NOT IN ($BLOCKED_CHATS)" else "conversation_id = ?"
+        readableDatabase.rawQuery(
+            "SELECT conversation_id, sent_at, is_incoming, sender_name, text, (SELECT COUNT(*) FROM attachments WHERE message_id = messages.id AND retry_at != $NEVER) FROM messages " +
+                "WHERE is_system = 0 AND $wanted ORDER BY conversation_id, sent_at", listOfNotNull(chatId).toTypedArray(),
+        ).use { row -> while (row.moveToNext()) counter.add(row.getString(0), row.getLong(1), row.getInt(2) != 0, row.getString(3), row.getString(4), row.getInt(5)) }
+        return counter.result()
+    }
+
+    /** One line for each chat and year, with the message that says most. Pictures go before words. Newest year first. */
+    fun onThisDay(day: LocalDate): List<DayMemory> {
+        val first = readableDatabase.rawQuery("SELECT MIN(sent_at) FROM messages WHERE sent_at > 0 AND NOT $IN_TRASH", null).use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else return emptyList() }
+        val firstYear = Instant.ofEpochMilli(first).atZone(ZoneId.systemDefault()).year
+        return (day.year - 1 downTo firstYear).filter { day.monthValue != 2 || day.dayOfMonth != 29 || Year.isLeap(it.toLong()) }.flatMap { year ->
+            val date = day.withYear(year)
+            readableDatabase.rawQuery(
+                "SELECT messages.*, $CHAT_NAME FROM messages JOIN conversations ON conversations.id = conversation_id WHERE sent_at >= ? AND sent_at < ? AND is_system = 0 AND NOT $IN_TRASH " +
+                    "AND conversation_id NOT IN ($PRIVATE_CHATS) AND conversation_id NOT IN ($BLOCKED_CHATS) ORDER BY sent_at", arrayOf("${startOfDay(date)}", "${startOfDay(date.plusDays(1))}"),
+            ).readAll { it.toMessage() to it.getString(11) }.groupBy { it.first.conversationId }.values.map { found ->
+                val withPicture = found.firstNotNullOfOrNull { (message, _) -> attachments(readableDatabase, message.id).firstOrNull { !it.isDeleted && (it.isImage || it.isVideo) && it.path.isNotEmpty() }?.let { message to it } }
+                val longest = found.maxBy { it.first.text.length }.first
+                DayMemory(year, withPicture?.first?.takeIf { it.text.isNotEmpty() } ?: longest, found.first().second, found.size, withPicture?.second)
+            }.sortedByDescending { it.count }
+        }
+    }
+
     /** Every day something was written, for jumping there. */
     fun daysWithMessages(conversationId: String?): Set<LocalDate> = readableDatabase.rawQuery(
         "SELECT DISTINCT date(sent_at / 1000, 'unixepoch', 'localtime') FROM messages WHERE ${if (conversationId == null) "NOT $IN_TRASH AND conversation_id NOT IN ($PRIVATE_CHATS)" else "conversation_id = ?"}", conversationId?.let { arrayOf(it) },
@@ -1531,6 +1565,7 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
         const val TWIN_AFTER_MS = 86_400_000L
         const val NOTES_HINT = "Write yourself something"
         const val UNREAD_PICTURE = "path != '' AND mime LIKE 'image/%' AND source NOT LIKE 'gmpreview:%' AND NOT $IN_TRASH AND NOT EXISTS (SELECT 1 FROM file_texts WHERE file_texts.message_id = attachments.message_id AND file_texts.position = attachments.position)"
+        const val BLOCKED_CHATS = "SELECT conversation_id FROM chat_options WHERE is_blocked = 1"
         const val PRIVATE_CHATS = "SELECT conversation_id FROM chat_extras WHERE is_private = 1"
         const val SYNC_OFF_CHATS = "SELECT conversation_id FROM chat_options WHERE is_sync_off = 1"
 
@@ -1548,3 +1583,6 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
             "LEFT JOIN history ON history.conversation_id = chat.id LEFT JOIN chat_extras ON chat_extras.conversation_id = chat.id"
     }
 }
+
+/** What one chat said on a day in an earlier year. [message] stands for all [count] of them. */
+class DayMemory(val year: Int, val message: Message, val chatName: String, val count: Int, val picture: Attachment?)

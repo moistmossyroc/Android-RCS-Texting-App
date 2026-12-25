@@ -507,7 +507,10 @@ class MessageRepository(private val context: Context, private val notifier: Mess
 
     fun deleteChats(ids: Collection<String>): () -> Unit {
         val now = System.currentTimeMillis()
-        return deleteSoon({ store.hiddenChats = if (it) store.hiddenChats + ids else store.hiddenChats - ids.toSet() }) { store.deleteChats(ids, now) }
+        return deleteSoon({ store.hiddenChats = if (it) store.hiddenChats + ids else store.hiddenChats - ids.toSet() }) {
+            store.deleteChats(ids, now)
+            notifier.bubbles.forget(ids.toList())
+        }
     }
 
     /** Decides what is spam, what only sends codes, and who waits for an answer. Off the main thread only. */
@@ -517,7 +520,7 @@ class MessageRepository(private val context: Context, private val notifier: Mess
     fun isPrivate(conversationId: String): Boolean = store.isPrivate(conversationId)
     fun setPrivate(ids: Collection<String>, isPrivate: Boolean) = change {
         store.setPrivate(ids, isPrivate)
-        if (isPrivate) ids.mapNotNull(store::conversation).forEach(notifier::dismiss) // the open alert still shows the text
+        if (isPrivate) ids.mapNotNull(store::conversation).forEach { notifier.dismiss(it, evenIfFloating = true) } // the open alert still shows the text
     }
     fun setSpamChoice(ids: Collection<String>, choice: SpamChoice) = change { store.setSpamChoice(ids, choice) }
     fun setNoReplyNeeded(ids: Collection<String>) = change { store.setAnswered(ids, System.currentTimeMillis()) }

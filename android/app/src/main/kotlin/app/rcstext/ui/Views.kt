@@ -20,8 +20,10 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.recyclerview.widget.RecyclerView
 import app.rcstext.R
 import app.rcstext.app
+import app.rcstext.utils.barColorAt
 import app.rcstext.utils.gradientColors
 
 const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
@@ -58,8 +60,13 @@ fun ovalShape(color: Int): GradientDrawable =
 /** How strong all gradients are. Kept here by AppSettings, so that drawing a bar needs no settings. */
 @Volatile var gradientAmount = 1f
 
+/** The time of the day bars take their light from, in minutes. -1: they always look the same. Kept here like [gradientAmount]. */
+@Volatile var barMinutes = -1
+
 /** The color behind every top bar. It only changes from left to right, so bars and headers stacked on each other show no seam. */
-fun barGradient(color: Int): GradientDrawable = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, gradientColors(color, gradientAmount))
+fun barGradient(color: Int): GradientDrawable = GradientDrawable(
+    GradientDrawable.Orientation.LEFT_RIGHT, gradientColors(if (barMinutes < 0) color else barColorAt(color, barMinutes), gradientAmount),
+)
 
 /** [barGradient] that melts into [background] at the bottom. Text belongs in the upper [solidShare]. */
 fun fadingGradient(color: Int, background: Int, solidShare: Float): LayerDrawable {
@@ -82,9 +89,10 @@ fun ovalGradient(color: Int): GradientDrawable =
 fun rippleRow(palette: Palette): RippleDrawable =
     RippleDrawable(ColorStateList.valueOf(palette.accent and 0x33FFFFFF), null, roundedShape(-1, 0f))
 
-/** Lays out [toolbar] over [content], under the status bar and above the keyboard. */
-fun Activity.setScreen(palette: Palette, toolbar: View, content: View): KeyboardRoom {
-    val root = column().apply {
+/** Lays out [toolbar] over [content], under the status bar and above the keyboard. [list] shows through the bar when the user wants that. */
+fun Activity.setScreen(palette: Palette, toolbar: View, content: ViewGroup, list: RecyclerView? = null, hasTallTitle: Boolean = false): KeyboardRoom {
+    val frosted = list?.takeIf { app.settings.frostedBars }?.let { FrostedScreen(this, palette, toolbar, content, it, hasTallTitle) }
+    val root = frosted ?: column().apply {
         background = barGradient(palette.accent)
         addView(toolbar, LinearLayout.LayoutParams(MATCH, dp(56)))
         addView(content, LinearLayout.LayoutParams(MATCH, 0, 1f))
@@ -94,7 +102,8 @@ fun Activity.setScreen(palette: Palette, toolbar: View, content: View): Keyboard
     root.setWindowInsetsAnimationCallback(room)
     root.setOnApplyWindowInsetsListener { _, insets ->
         val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-        root.setPadding(bars.left, bars.top, bars.right, 0)
+        root.setPadding(bars.left, if (frosted == null) bars.top else 0, bars.right, 0)
+        frosted?.setStatusBar(bars.top)
         room.onInsets(insets)
         WindowInsets.CONSUMED
     }

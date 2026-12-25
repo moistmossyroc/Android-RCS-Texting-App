@@ -114,6 +114,13 @@ fun Activity.showChatActions(chat: Conversation, onChanged: () -> Unit) {
         address?.let { contactAction(it) },
         BarAction(R.drawable.ic_pin, if (chat.isPinned) "Unpin" else "Pin") { app.repository.setPinned(listOf(chat.id), !chat.isPinned); onChanged() },
         BarAction(R.drawable.ic_mute, if (chat.isMuted) "Unmute" else "Mute") { app.repository.setMuted(listOf(chat.id), !chat.isMuted); onChanged() },
+        BarAction(R.drawable.ic_float, "Float this chat") {
+            if (app.notifier.bubbles.isAllowed) {
+                app.notifier.float(chat)
+                // Android only opens a bubble for an app in use, so this waits until it has.
+                if (this is ThreadActivity) window.decorView.postDelayed(::finish, 700)
+            } else showToast("Bubbles are off in Android", "TURN ON", ::openBubbleSettings)
+        }.takeIf { app.settings.chatBubbles && !chat.isPrivate && !chat.isNotes },
         BarAction(R.drawable.ic_search, "Search in this chat") { startActivity(SearchActivity.intent(this, chat.id, chat.name)) },
         BarAction(R.drawable.ic_settings, "Customize this chat") { startActivity(ChatSettingsActivity.intent(this, chat.id)) },
     ))

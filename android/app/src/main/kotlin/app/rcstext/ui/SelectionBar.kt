@@ -33,7 +33,9 @@ class SelectionBar(private val activity: Activity, private val palette: Palette,
         if (!isOpen && wasOpen) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backCallback)
         bar.visibility = if (isOpen) View.VISIBLE else View.GONE
         // The strip behind the clock takes the bar's color too.
-        findViewById<ViewGroup>(android.R.id.content).getChildAt(0)?.background = barGradient(if (isOpen) palette.highlight else palette.accent)
+        val screen = findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        val color = if (isOpen) palette.highlight else palette.accent
+        if (screen is FrostedScreen) screen.barColor = color else screen?.background = barGradient(color)
         bar.removeAllViews()
         if (!isOpen) return@with
         val onBar = readableTextColor(palette.highlight)
