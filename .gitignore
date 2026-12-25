@@ -1,0 +1,14 @@
+# Never in git: the signing key (updates need this exact file) and the Google sign-in.
+*.keystore
+*.jks
+session*.json
+*.db
+*.env
+local.properties
+
+*.apk
+*.idsig
+build/
+.gradle/
+.kotlin/
+.idea/

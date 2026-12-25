@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Only for the Quick Reply popup that opens by itself. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-permission android:name="android.permission.RECEIVE_MMS" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <queries>
+        <package android:name="com.google.android.apps.messaging" />
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+    </queries>
+
+    <application
+        android:name=".App"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="MMR Messages"
+        android:theme="@style/AppTheme">
+        <activity android:name=".ui.ConversationListActivity" android:exported="true" android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".ui.ThreadActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.ConversationListActivity"
+            android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ui.NewChatActivity" android:exported="false" />
+        <activity android:name=".ui.SearchActivity" android:exported="false" />
+        <activity android:name=".ui.BlockedActivity" android:exported="false" />
+        <activity android:name=".ui.TrashActivity" android:exported="false" />
+        <activity android:name=".ui.RemindersActivity" android:exported="false" />
+        <activity android:name=".ui.FilterSettingsActivity" android:exported="false" />
+        <activity android:name=".ui.LookSettingsActivity" android:exported="false" />
+        <activity android:name=".ui.SavedActivity" android:exported="false" />
+        <activity android:name=".ui.ViewerActivity" android:exported="false" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+        <activity android:name=".ui.BackupActivity" android:exported="false" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode" />
+        <activity android:name=".ui.ThemesActivity" android:exported="false" />
+        <activity android:name=".ui.QuickReplyActivity" android:exported="false" android:theme="@style/QuickReplyTheme" android:launchMode="singleTask"
+            android:taskAffinity="" android:excludeFromRecents="true" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ui.RcsSettingsActivity" android:exported="false" />
+        <activity android:name=".ui.SmsSettingsActivity" android:exported="false" />
+        <activity android:name=".ui.MmsSettingsActivity" android:exported="false" />
+        <activity android:name=".ui.NotificationSettingsActivity" android:exported="false" />
+        <activity android:name=".ui.ChatSettingsActivity" android:exported="false" />
+        <activity android:name=".ui.ChatInfoActivity" android:exported="false" android:theme="@style/RollDownTheme" />
+        <activity android:name=".ui.ChatMediaActivity" android:exported="false" />
+        <activity android:name=".ui.CropActivity" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
+        <activity-alias android:name=".ui.ShareTarget" android:targetActivity=".ui.NewChatActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity android:name=".ui.SettingsActivity" android:exported="false" />
+        <activity android:name=".ui.SetupActivity" android:exported="false" />
+        <activity android:name=".ui.GoogleSignInActivity" android:exported="false" android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode" />
+        <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared_files" />
+        </provider>
+        <!-- SMS and MMS straight from the phone, whatever Google Messages does. -->
+        <receiver android:name=".notify.IncomingSmsReceiver" android:exported="true" android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter><action android:name="android.provider.Telephony.SMS_RECEIVED" /></intent-filter>
+        </receiver>
+        <receiver android:name=".notify.IncomingMmsReceiver" android:exported="true" android:permission="android.permission.BROADCAST_WAP_PUSH">
+            <intent-filter><action android:name="android.provider.Telephony.WAP_PUSH_RECEIVED" /><data android:mimeType="application/vnd.wap.mms-message" /></intent-filter>
+        </receiver>
+        <receiver android:name=".notify.SentByPhoneReceiver" android:exported="false" />
+        <service android:name=".notify.PhoneCheckJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".notify.ScheduledSendReceiver" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
+        </receiver>
+        <receiver android:name=".notify.ReminderReceiver" android:exported="false" />
+        <receiver android:name=".notify.DeliveryCheckReceiver" android:exported="false" />
+        <service android:name=".notify.BackupJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service android:name=".notify.PictureTextJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".notify.ChatsWidget" android:exported="false" android:label="Chats">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/chats_widget" />
+        </receiver>
+        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
+        <!-- The picture reader's usage reports to Google, and its start with every start of the app. -->
+        <provider android:name="com.google.mlkit.common.internal.MlKitInitProvider" android:authorities="${applicationId}.mlkitinitprovider" tools:node="remove" />
+        <service android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery" tools:node="remove" />
+        <service android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.JobInfoSchedulerService" tools:node="remove" />
+        <receiver android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver" tools:node="remove" />
+        <service android:name=".notify.SyncJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".notify.AlertRepeatReceiver" android:exported="false" />
+        <receiver android:name=".notify.QuickReplyReceiver" android:exported="false" />
+        <service
+            android:name=".notify.GoogleMessagesListener"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>
