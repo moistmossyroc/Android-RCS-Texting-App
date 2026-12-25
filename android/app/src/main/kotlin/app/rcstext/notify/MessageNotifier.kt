@@ -24,7 +24,7 @@ import app.rcstext.model.Message
 import app.rcstext.model.Reminder
 import app.rcstext.ui.AlertButton
 import app.rcstext.ui.BackupActivity
-import app.rcstext.ui.ConversationListActivity
+import app.rcstext.ui.ChatListActivity
 import app.rcstext.ui.QuickReply
 import app.rcstext.ui.QuickReplyActivity
 import app.rcstext.utils.BridgeProblem
@@ -332,7 +332,7 @@ class MessageNotifier(private val context: Context) {
     }
 
     private fun openIntent(conversationId: String?, requestCode: Int, message: Message? = null): PendingIntent {
-        val target = if (conversationId == null) Intent(context, ConversationListActivity::class.java)
+        val target = if (conversationId == null) Intent(context, ChatListActivity::class.java)
         else ThreadActivity.intent(context, conversationId, message)
         return PendingIntent.getActivity(
             context, requestCode, target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),

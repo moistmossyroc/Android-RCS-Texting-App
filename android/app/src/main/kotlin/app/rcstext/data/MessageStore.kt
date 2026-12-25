@@ -16,6 +16,7 @@ import app.rcstext.model.MessagePart
 import app.rcstext.model.keepParts
 import app.rcstext.model.MessageTrace
 import app.rcstext.model.Reaction
+import app.rcstext.model.PinnedMessage
 import app.rcstext.model.Quote
 import app.rcstext.model.Reminder
 import app.rcstext.model.TrashEntry
@@ -112,6 +113,7 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
         db.execSQL("CREATE TABLE IF NOT EXISTS chat_extras(conversation_id TEXT PRIMARY KEY, is_private INTEGER NOT NULL DEFAULT 0, spam_choice INTEGER NOT NULL DEFAULT 0, answered_at INTEGER NOT NULL DEFAULT 0)")
         // The words in pictures and voice memos. A picture without any has an empty text, so it isn't read again.
         db.execSQL("CREATE TABLE IF NOT EXISTS file_texts(message_id TEXT NOT NULL, position INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY(message_id, position))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS pins(id TEXT PRIMARY KEY, pinned_at INTEGER NOT NULL, until INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS replies(id TEXT PRIMARY KEY, reply_to TEXT NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS chat_folders(conversation_id TEXT NOT NULL, folder TEXT NOT NULL, PRIMARY KEY(conversation_id, folder))")
         // A text or file that was deleted out of a message lies in the trash as a message of its own.
@@ -270,7 +272,7 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
 
     /** What this app keeps about a message, when the same message goes on under another id. */
     private fun moveNotes(db: SQLiteDatabase, from: String, to: String) {
-        listOf("sent_times", "reminders", "replies").forEach { db.execSQL("UPDATE OR IGNORE $it SET id = ? WHERE id = ?", arrayOf(to, from)) }
+        listOf("sent_times", "reminders", "replies", "pins").forEach { db.execSQL("UPDATE OR IGNORE $it SET id = ? WHERE id = ?", arrayOf(to, from)) }
         db.execSQL("UPDATE OR IGNORE file_texts SET message_id = ? WHERE message_id = ?", arrayOf(to, from))
     }
 
@@ -492,7 +494,7 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
             if ("file_texts" in oldTables) old.rawQuery("SELECT * FROM file_texts", null).use { row ->
                 while (row.moveToNext()) added[row.getString(0)]?.let { insert("file_texts", values(row).apply { put("message_id", it) }) }
             }
-            listOf("sent_times", "reminders", "replies").filter { it in oldTables }.forEach { table ->
+            listOf("sent_times", "reminders", "replies", "pins").filter { it in oldTables }.forEach { table ->
                 old.rawQuery("SELECT * FROM $table", null).use { row -> while (row.moveToNext()) added[row.getString(0)]?.let { insert(table, values(row).apply { put("id", it) }) } }
             }
             added.values.forEach { db.delete("deleted_messages", "id IN (?, ?)", arrayOf(it, DELETED_TEXT + it)) }
@@ -748,7 +750,7 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
                 db.rawQuery("SELECT messages.* FROM messages JOIN trash_parts ON trash_parts.id = messages.id WHERE conversation_id = ? AND position = ${MessagePart.TEXT}", arrayOf(id))
                     .readAll { it.toMessage() }.forEach { noteDeleted(db, it.id, it) }
                 val own = "IN (SELECT id FROM messages WHERE conversation_id = ?)"
-                listOf("sent_times", "reminders", "replies", "trash_parts", "locked_messages").forEach { db.execSQL("DELETE FROM $it WHERE id $own", arrayOf(id)) }
+                listOf("sent_times", "reminders", "replies", "pins", "trash_parts", "locked_messages").forEach { db.execSQL("DELETE FROM $it WHERE id $own", arrayOf(id)) }
                 db.execSQL("DELETE FROM attachments WHERE message_id $own", arrayOf(id))
                 db.execSQL("DELETE FROM messages WHERE conversation_id = ?", arrayOf(id))
                 db.execSQL("DELETE FROM trash WHERE batch = $batch")
@@ -789,6 +791,17 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
         "INSERT OR REPLACE INTO reminders(id, remind_at, only_unanswered) VALUES(?1, ?2, COALESCE(?3, (SELECT only_unanswered FROM reminders WHERE id = ?1), 0))",
         arrayOf<Any?>(messageId, time, onlyUnanswered?.let { if (it) 1 else 0 }),
     )
+
+    /** [until] null takes it off, 0 keeps it for good. */
+    fun setPin(messageId: String, until: Long?, now: Long) {
+        writableDatabase.execSQL("DELETE FROM pins WHERE id = ? OR (until > 0 AND until <= $now)", arrayOf(messageId))
+        if (until != null) writableDatabase.execSQL("INSERT INTO pins VALUES(?, $now, $until)", arrayOf(messageId))
+    }
+
+    /** The one pinned last comes first. */
+    fun pins(conversationId: String, now: Long): List<PinnedMessage> = readableDatabase.rawQuery(
+        "SELECT pins.id, until FROM pins JOIN messages ON messages.id = pins.id WHERE conversation_id = ? AND (until = 0 OR until > $now) ORDER BY pinned_at DESC", arrayOf(conversationId),
+    ).readAll { it.getString(0) to it.getLong(1) }.filter { it.first !in hiddenMessages }.mapNotNull { (id, until) -> message(id)?.let { PinnedMessage(it, until) } }
 
     /** Those that waited for an answer which has come. */
     fun dropAnsweredReminders() = writableDatabase.execSQL("DELETE FROM reminders WHERE only_unanswered = 1 AND id IN (SELECT messages.id FROM messages WHERE $IS_ANSWERED)")
@@ -934,6 +947,11 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
         "SELECT messages.* FROM conversations JOIN messages ON messages.id = " +
             "(SELECT id FROM messages WHERE conversation_id = conversations.id AND is_system = 0 ORDER BY sent_at DESC LIMIT 1)", null,
     ).readAll { it.toMessage() }.associateBy { it.conversationId }
+
+    /** By message, for those that have a photo or video on this phone. */
+    fun firstPictures(messageIds: List<String>): Map<String, Attachment> = messageIds.chunked(500).flatMap { chunk ->
+        readableDatabase.rawQuery("SELECT * FROM attachments WHERE message_id IN (${chunk.joinToString(",") { "?" }}) AND path != '' ORDER BY position", chunk.toTypedArray()).readAll { it.toAttachment() }
+    }.filter { (it.isImage || it.isVideo) && isShown(it) }.asReversed().associateBy { it.messageId }
 
     fun factsAbout(conversationId: String) = ChatFacts(
         hasWritten = readableDatabase.rawQuery("SELECT 1 FROM messages WHERE conversation_id = ? AND is_incoming = 0 AND is_system = 0 LIMIT 1", arrayOf(conversationId)).use { it.count > 0 },

@@ -47,6 +47,9 @@ enum class TextFont(val label: String, private val file: String = "", private va
         builder.build() ?: Typeface.DEFAULT
     }
 }
+enum class ListDensity(val label: String, val rowDp: Int, val circleDp: Int, val previewLines: Int) {
+    COMPACT("Compact", 60, 40, 1), NORMAL("Normal", 76, 48, 1), ROOMY("Roomy", 96, 54, 2)
+}
 enum class UnknownAlerts(val label: String, val shortLabel: String) {
     NORMAL("Show normally", "Normal"), SILENT("Show silently", "Silent"), NONE("No notification", "None")
 }
@@ -358,6 +361,21 @@ class AppSettings(context: Context) {
     var bigEmoji: Boolean
         get() = stored.getBoolean("big_emoji", true)
         set(value) = stored.edit().putBoolean("big_emoji", value).apply()
+    /** New messages slide in, and photos open out of their bubble. */
+    var smoothMotion: Boolean
+        get() = stored.getBoolean("smooth_motion", true)
+        set(value) = stored.edit().putBoolean("smooth_motion", value).apply()
+    var listDensity: ListDensity
+        get() = ListDensity.entries[stored.getInt("list_density", ListDensity.NORMAL.ordinal)]
+        set(value) = stored.edit().putInt("list_density", value.ordinal).apply()
+    /** The newest message's photo at the end of its row. */
+    var showsListPhotos: Boolean
+        get() = stored.getBoolean("list_photos", true)
+        set(value) = stored.edit().putBoolean("list_photos", value).apply()
+    /** The theme last made from the phone's wallpaper, null when that is off. See WallpaperTheme.kt. */
+    var wallpaperTheme: LookTheme?
+        get() = stored.getString("wallpaper_theme", null)?.let(LookTheme::decoded)
+        set(value) = stored.edit().putString("wallpaper_theme", value?.encoded()).apply()
     /** Bubbles of the same person hang together when they were sent close to each other. */
     var groupBubbles: Boolean
         get() = stored.getBoolean("group_bubbles", true)

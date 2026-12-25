@@ -297,6 +297,17 @@ Also: encrypted backup and restore, home computer sync.
 - **`utils/Parcels.kt`**: UPS and USPS numbers are recognized by their form, FedEx and DHL only when the carrier is named. Nothing goes online before a tap.
 - **`ui/ChatPdf.kt`** draws a chat on pages, with small copies of up to 400 photos.
 
+## Pins, pinching, app icon, list photos and motion (0.35)
+- **Pinned messages** (`ui/PinBar.kt`): table `pins(id, pinned_at, until)`, `until` 0 is for good. Only on this phone, nobody else sees it. Pins that ran out
+  are left out by the query and removed with the next change. An open chat refreshes itself when the next one runs out.
+- **`PinchToResize`** (`ui/Motion.kt`) changes the general text size. `ThreadActivity.keepTextSize` keeps the screen from being drawn again for it.
+- **App icon** (`ui/AppIcon.kt`): two activity-aliases. `.ui.ConversationListActivity` is only an alias now, the class is `ChatListActivity`. Never rename that
+  alias: icons on the home screen hang on it. Start `ChatListActivity` from code, because the alias may be off.
+- **My Wallpaper** (`ui/WallpaperTheme.kt`): `wallpaperTheme` holds the theme last made, so a new wallpaper is noticed. Off while Day and Night is on.
+- **`KeyboardRoom`** is the only thing that sets the bottom padding of a screen. The photo panel counts as covered by the keyboard.
+- **`countArrivals`** decides which messages slide in. A sent message changes its id twice, and must not slide in again.
+- **`Thumbnails`** keeps its cache by size. Without that, the small copy from a list showed up blurry in the chat.
+
 ## Source control
 Local git only, started at 0.32. `.gitignore` keeps `test.keystore`, `session.json`, databases and APKs out. Without that key no update installs over
 the app, so keep a second copy of it somewhere else.

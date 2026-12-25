@@ -83,18 +83,19 @@ fun rippleRow(palette: Palette): RippleDrawable =
     RippleDrawable(ColorStateList.valueOf(palette.accent and 0x33FFFFFF), null, roundedShape(-1, 0f))
 
 /** Lays out [toolbar] over [content], under the status bar and above the keyboard. */
-fun Activity.setScreen(palette: Palette, toolbar: View, content: View) {
+fun Activity.setScreen(palette: Palette, toolbar: View, content: View): KeyboardRoom {
     val root = column().apply {
         background = barGradient(palette.accent)
         addView(toolbar, LinearLayout.LayoutParams(MATCH, dp(56)))
         addView(content, LinearLayout.LayoutParams(MATCH, 0, 1f))
     }
     content.setBackgroundColor(palette.background)
+    val room = KeyboardRoom(content, app.settings.smoothMotion)
+    root.setWindowInsetsAnimationCallback(room)
     root.setOnApplyWindowInsetsListener { _, insets ->
         val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-        val keyboard = insets.getInsets(WindowInsets.Type.ime())
         root.setPadding(bars.left, bars.top, bars.right, 0)
-        content.setPadding(0, 0, 0, maxOf(bars.bottom, keyboard.bottom))
+        room.onInsets(insets)
         WindowInsets.CONSUMED
     }
     setContentView(root)
@@ -104,6 +105,7 @@ fun Activity.setScreen(palette: Palette, toolbar: View, content: View) {
         lightStatus or lightNavigation,
         WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
     )
+    return room
 }
 
 fun AppSettings.typeface(): Typeface = textFont.typeface

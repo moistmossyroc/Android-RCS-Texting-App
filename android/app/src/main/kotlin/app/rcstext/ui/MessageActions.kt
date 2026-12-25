@@ -1,12 +1,14 @@
 package app.rcstext.ui
 
 import android.app.Activity
+import android.app.ActivityOptions
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
+import android.view.View
 import androidx.core.content.FileProvider
 import app.rcstext.R
 import app.rcstext.app
@@ -37,9 +39,12 @@ fun Activity.shareFile(attachment: Attachment) = openSafely(Intent.createChooser
 /** What a delete question must say. */
 fun inTrash() = "You can put it back for $TRASH_DAYS days."
 
-/** Photos and videos open in this app. Only other files need another one. */
-fun Activity.openAttachment(attachment: Attachment) {
-    if (attachment.isImage || attachment.isVideo) return startActivity(ViewerActivity.intent(this, attachment))
+/** Photos and videos open in this app, out of the [picture] that was tapped. Only other files need another app. */
+fun Activity.openAttachment(attachment: Attachment, picture: View? = null) {
+    if (attachment.isImage || attachment.isVideo) {
+        val growing = picture?.takeIf { app.settings.smoothMotion }?.let { ActivityOptions.makeScaleUpAnimation(it, 0, 0, it.width, it.height).toBundle() }
+        return startActivity(ViewerActivity.intent(this, attachment), growing)
+    }
     if (attachment.path.isEmpty()) {
         app.repository.saveNow(attachment)
         return showToast(if (attachment.sourceId.isEmpty()) "Google Messages doesn't have this file" else "Saving it now")
@@ -130,6 +135,7 @@ class MessageActions(private val activity: Activity) {
             if (onReact != null) item(R.drawable.ic_react, "React", onReact)
             if (chosen.any { it.text.isNotEmpty() }) item(R.drawable.ic_copy, "Copy") { copy(chosen) }
             if (single != null && !single.isUnsent) item(R.drawable.ic_schedule, "Remind me") { activity.chooseReminder(single) }
+            if (single != null && !single.isUnsent) item(R.drawable.ic_pin, "Pin to the top") { activity.choosePinTime(single) }
             item(R.drawable.ic_lock, if (lock) "Lock" else "Unlock") { repository.setLocked(ids, lock) }
             if (pictures.isNotEmpty()) item(R.drawable.ic_album, "Save to gallery") { saveToGallery(pictures) }
             if (single != null && !single.isIncoming) item(R.drawable.ic_send, "Send as new") { repository.send(single.conversationId, chosen.single().text, filesOf(chosen)) }

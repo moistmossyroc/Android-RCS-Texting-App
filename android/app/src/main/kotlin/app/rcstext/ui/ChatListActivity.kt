@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.RelativeSizeSpan
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -40,8 +41,9 @@ import app.rcstext.model.SyncState
 import app.rcstext.utils.SyncHealth
 import app.rcstext.utils.readableTextColor
 import app.rcstext.utils.shortTime
+import app.rcstext.utils.visibleOn
 
-class ConversationListActivity : Activity(), MessageRepository.Listener, SwipeTarget {
+class ChatListActivity : Activity(), MessageRepository.Listener, SwipeTarget {
     private lateinit var palette: Palette
     private var shownVersion = 0
     private lateinit var adapter: ConversationAdapter
@@ -65,7 +67,7 @@ class ConversationListActivity : Activity(), MessageRepository.Listener, SwipeTa
         super.onCreate(savedInstanceState)
         shownVersion = app.settings.version
         palette = app.settings.palette(resources.configuration)
-        adapter = ConversationAdapter(palette, app.settings, app.contacts, app.avatars, selected, onLongPress = { toggle(it) }) {
+        adapter = ConversationAdapter(palette, app.settings, app.contacts, app.avatars, Thumbnails(this), selected, onLongPress = { toggle(it) }) {
             if (selected.isEmpty()) startActivity(ThreadActivity.intent(this, it.id)) else toggle(it)
         }
         list = RecyclerView(this).apply {
@@ -74,7 +76,7 @@ class ConversationListActivity : Activity(), MessageRepository.Listener, SwipeTa
             itemAnimator = null
             clipToPadding = false
             setPadding(0, 0, 0, dp(84)) // so the button never covers the last chat
-            this.adapter = this@ConversationListActivity.adapter
+            this.adapter = this@ChatListActivity.adapter
         }
         emptyText = label("", 16, palette.dimText).apply {
             gravity = Gravity.CENTER
@@ -179,7 +181,7 @@ class ConversationListActivity : Activity(), MessageRepository.Listener, SwipeTa
         if (unread.isEmpty()) return
         if (unread.size == 1) return startActivity(ThreadActivity.intent(this, unread.single().id))
         lateinit var dialog: android.app.Dialog
-        val rows = ConversationAdapter(palette, app.settings, app.contacts, app.avatars, emptySet(), onLongPress = {}) {
+        val rows = ConversationAdapter(palette, app.settings, app.contacts, app.avatars, Thumbnails(this), emptySet(), onLongPress = {}) {
             dialog.dismiss()
             startActivity(ThreadActivity.intent(this, it.id))
         }
@@ -431,28 +433,33 @@ private class ConversationAdapter(
     private val settings: AppSettings,
     private val contacts: ContactBook,
     private val avatars: Avatars,
+    private val thumbnails: Thumbnails,
     private val selected: Set<String>,
     private val onLongPress: (Conversation) -> Unit,
     private val onTap: (Conversation) -> Unit,
 ) : ListAdapter<Conversation, ConversationAdapter.Row>(Differ) {
-    class Row(root: View, val avatar: TextView, val name: TextView, val time: TextView, val preview: TextView, val rcs: TextView, val marks: List<ImageView>) :
+    class Row(root: View, val avatar: TextView, val name: TextView, val time: TextView, val preview: TextView, val rcs: TextView, val marks: List<ImageView>, val picture: ImageView) :
         RecyclerView.ViewHolder(root)
+
+    private val density = settings.listDensity
+    private val pictureDp = density.rowDp - 28
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Row = with(parent.context) {
         val avatar = label("", 18, -1).apply { gravity = Gravity.CENTER }
         val name = label("", 17, palette.text, singleLine = true)
         val time = label("", 12, palette.dimText)
-        val preview = label("", 14, palette.dimText, singleLine = true)
+        val preview = label("", 14, palette.dimText, singleLine = density.previewLines == 1).apply { maxLines = density.previewLines; ellipsize = TextUtils.TruncateAt.END }
+        val picture = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = roundedShape(palette.surface, dp(8).toFloat()); clipToOutline = true }
         val rcs = label("RCS", 9, palette.dimText).apply {
             background = roundedShape(0, dp(3).toFloat()).apply { setStroke(dp(1), palette.dimText) }
             setPadding(dp(3), 0, dp(3), 0)
         }
         val marks = List(4) { ImageView(this).apply { imageTintList = ColorStateList.valueOf(palette.dimText) } }
         val root = row().apply {
-            layoutParams = ViewGroup.LayoutParams(MATCH, dp(76))
+            layoutParams = ViewGroup.LayoutParams(MATCH, dp(density.rowDp))
             setPadding(dp(16), 0, dp(16), 0)
             background = rippleRow(palette)
-            addView(avatar, LinearLayout.LayoutParams(dp(48), dp(48)))
+            addView(avatar, LinearLayout.LayoutParams(dp(density.circleDp), dp(density.circleDp)))
             addView(column().apply {
                 setPadding(dp(16), 0, 0, 0)
                 addView(row().apply { addView(name, stretch()); addView(time) })
@@ -462,8 +469,9 @@ private class ConversationAdapter(
                     marks.forEach { addView(it, LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginStart = dp(4) }) }
                 })
             }, stretch())
+            addView(picture, LinearLayout.LayoutParams(dp(pictureDp), dp(pictureDp)).apply { marginStart = dp(12) })
         }
-        Row(root, avatar, name, time, preview, rcs, marks).also { row ->
+        Row(root, avatar, name, time, preview, rcs, marks, picture).also { row ->
             fun chat() = row.bindingAdapterPosition.takeIf { it != RecyclerView.NO_POSITION }?.let(::getItem)
             root.setOnClickListener { chat()?.let(onTap) }
             root.setOnLongClickListener { chat()?.let(onLongPress); true }
@@ -485,6 +493,10 @@ private class ConversationAdapter(
         row.name.text = conversation.name.ifEmpty { "Unknown" }
         row.time.text = shortTime(conversation.lastMessageAt, System.currentTimeMillis())
         row.preview.text = if (conversation.isPrivate) "Locked" else if (conversation.draft.isNotEmpty()) "Draft: ${conversation.draft}" else conversation.preview.ifEmpty { "Attachment" }
+        val newest = conversation.newestPicture?.takeIf { conversation.draft.isEmpty() }
+        row.picture.visibility = if (newest == null) View.GONE else View.VISIBLE
+        row.picture.setImageDrawable(null)
+        if (newest == null) row.picture.tag = null else thumbnails.show(newest, row.picture, row.picture.context.dp(pictureDp))
         row.rcs.visibility = if (conversation.isRcs && settings.markRcsChats) View.VISIBLE else View.GONE
         val (lockMark, pinMark, muteMark, syncMark) = row.marks
         lockMark.showIf(conversation.isPrivate, R.drawable.ic_lock, "Locked")
@@ -500,7 +512,7 @@ private class ConversationAdapter(
         row.name.typeface = weight
         row.preview.typeface = weight
         row.preview.setTextColor(if (conversation.isUnread) palette.text else palette.dimText)
-        row.time.setTextColor(if (conversation.isUnread) palette.accent else palette.dimText)
+        row.time.setTextColor(if (conversation.isUnread) visibleOn(palette.accent, palette.background) else palette.dimText)
     }
 
     private fun ImageView.showIf(isShown: Boolean, icon: Int, description: String) {

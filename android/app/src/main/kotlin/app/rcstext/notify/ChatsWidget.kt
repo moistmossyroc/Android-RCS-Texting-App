@@ -14,7 +14,7 @@ import android.widget.RemoteViews
 import app.rcstext.R
 import app.rcstext.app
 import app.rcstext.model.Conversation
-import app.rcstext.ui.ConversationListActivity
+import app.rcstext.ui.ChatListActivity
 import app.rcstext.ui.NewChatActivity
 import app.rcstext.ui.Palette
 import app.rcstext.ui.ThreadActivity
@@ -59,7 +59,7 @@ class ChatsWidget : AppWidgetProvider() {
             views.setTextColor(R.id.widget_title, palette.onAccent)
             views.setTextViewText(R.id.widget_title, if (unreadCount == 0) "Messages" else "Messages  \u2022  $unreadCount unread")
             views.setColorStateList(R.id.widget_new, "setImageTintList", ColorStateList.valueOf(palette.onAccent))
-            views.setOnClickPendingIntent(R.id.widget_bar, open(Intent(context, ConversationListActivity::class.java), 1))
+            views.setOnClickPendingIntent(R.id.widget_bar, open(Intent(context, ChatListActivity::class.java), 1))
             views.setOnClickPendingIntent(R.id.widget_new, open(Intent(context, NewChatActivity::class.java), 2))
             // Android fills in which chat was tapped, so this one has to be changeable.
             views.setPendingIntentTemplate(R.id.widget_list, open(Intent(context, ThreadActivity::class.java), 3, PendingIntent.FLAG_MUTABLE))

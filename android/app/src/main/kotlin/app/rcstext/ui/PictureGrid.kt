@@ -41,7 +41,7 @@ class PictureGrid(
         cell.picture.foreground = if (attachment.isVideo) activity.getDrawable(R.drawable.ic_play) else null
         cell.picture.contentDescription = attachment.kindLabel
         if (attachment.isOnPhone) thumbnails.show(attachment, cell.picture, size) else cell.picture.tag = null
-        cell.itemView.setOnClickListener { activity.openAttachment(attachment) }
+        cell.itemView.setOnClickListener { activity.openAttachment(attachment, it) }
         cell.itemView.setOnLongClickListener { onHold(cell.bindingAdapterPosition); true }
     }
 }

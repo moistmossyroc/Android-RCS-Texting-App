@@ -18,9 +18,10 @@ class ThemesActivity : Activity() {
         val settings = app.settings
         val current = settings.currentTheme("", palette)
         val grid = column().apply { setPadding(dp(10), dp(10), dp(10), dp(24)) }
-        (settings.ownThemes + LookTheme.ALL).chunked(2).forEach { pair ->
+        val fromWallpaper = themeFromWallpaper(palette.isLight)
+        (listOf(fromWallpaper) + settings.ownThemes + LookTheme.ALL).chunked(2).forEach { pair ->
             grid.addView(row().apply {
-                pair.forEach { theme -> addView(card(theme, isOwn = theme in settings.ownThemes, isCurrent = theme.copy(name = "") == current), cardSize()) }
+                pair.forEach { theme -> addView(card(theme, isOwn = theme in settings.ownThemes, isFromWallpaper = theme === fromWallpaper, isCurrent = theme.copy(name = "") == current), cardSize()) }
                 if (pair.size == 1) addView(View(context), cardSize())
             }, LinearLayout.LayoutParams(MATCH, WRAP))
         }
@@ -30,7 +31,7 @@ class ThemesActivity : Activity() {
 
     private fun cardSize() = LinearLayout.LayoutParams(0, WRAP, 1f).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) }
 
-    private fun card(theme: LookTheme, isOwn: Boolean, isCurrent: Boolean): View = column().apply {
+    private fun card(theme: LookTheme, isOwn: Boolean, isFromWallpaper: Boolean, isCurrent: Boolean): View = column().apply {
         val look = app.settings.paletteOf(theme)
         val received = theme.received.takeIf { it != 0 } ?: look.accent
         val sent = theme.sent.takeIf { it != 0 } ?: defaultSentColor(look)
@@ -44,9 +45,13 @@ class ThemesActivity : Activity() {
             setPadding(dp(8), dp(9), dp(8), dp(9))
             addView(previewBubble("Lunch?", 13, colors, shape, true), LinearLayout.LayoutParams(WRAP, WRAP))
             addView(previewBubble("On my way", 13, colors, shape, false), LinearLayout.LayoutParams(WRAP, WRAP).apply { gravity = Gravity.END; topMargin = dp(5) })
-            addView(label(if (isOwn) "Yours, hold to delete" else "Second color", 12, look.highlight).apply { setPadding(dp(6), dp(7), 0, 0) })
+            addView(label(if (isFromWallpaper) "Follows your phone" else if (isOwn) "Yours, hold to delete" else "Second color", 12, look.highlight).apply { setPadding(dp(6), dp(7), 0, 0) })
         }, LinearLayout.LayoutParams(MATCH, WRAP))
-        setOnClickListener { app.settings.useTheme(theme); recreate() }
+        setOnClickListener {
+            app.settings.useTheme(theme)
+            app.settings.wallpaperTheme = theme.takeIf { isFromWallpaper && app.settings.autoTheme == AutoTheme.OFF }
+            recreate()
+        }
         if (isOwn) setOnLongClickListener {
             confirm("Delete this theme?", "${theme.name} is removed from this list. The colors in use stay.", "Delete") { app.settings.ownThemes -= theme; recreate() }
             true

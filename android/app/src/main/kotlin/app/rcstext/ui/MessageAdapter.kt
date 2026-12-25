@@ -42,7 +42,8 @@ interface MessageTaps {
     fun onTap(message: Message, part: MessagePart, bubble: View)
     /** [part] null is the whole message. */
     fun onHold(message: Message, part: MessagePart?)
-    fun onAttachment(message: Message, attachment: Attachment)
+    /** [picture] is what was tapped. */
+    fun onAttachment(message: Message, attachment: Attachment, picture: View)
     fun onLink(url: String)
     /** The quoted message above an answer. */
     fun onQuote(quote: Quote) = Unit
@@ -67,7 +68,11 @@ class MessageAdapter(
     }
 
     /** [bubbleColor] null draws no bubble. */
-    data class Look(val bubbleColor: Int?, val textColor: Int, val scale: Float, val joined: Joined = Joined())
+    data class Look(val bubbleColor: Int?, val textColor: Int, val scale: Float, val joined: Joined = Joined(), val textSize: Int = 0)
+
+    /** Changes while two fingers are on the chat. */
+    var textSize: Int = settings.textSizeSp
+        set(value) { field = value; notifyDataSetChanged() }
 
     private var isGroup = false
     private var members: List<GroupMember> = emptyList()
@@ -119,7 +124,7 @@ class MessageAdapter(
         val separator = label("", 13, palette.dimText).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(8)) }
         val sender = label("", 12, palette.dimText).apply { setPadding(dp(tailDp + 2), 0, 0, dp(2)) }
         val text = SnugTextView(this).apply {
-            textSize = (if (viewType == SYSTEM) 13 else settings.textSizeSp).toFloat()
+            textSize = (if (viewType == SYSTEM) 13 else this@MessageAdapter.textSize).toFloat()
             typeface = settings.typeface()
             setTextColor(textColor)
             maxWidth = (resources.displayMetrics.widthPixels * 0.72f).toInt()
@@ -241,13 +246,22 @@ class MessageAdapter(
         row.bubble.visibility = if (hasBubble) View.VISIBLE else View.GONE
         row.joined = joinedAt(position)
         (row.body.parent as View).run { setPadding(0, context.dp(if (row.joined.above) 1 else 2), 0, context.dp(if (row.joined.below) 0 else 2)) }
-        if (!message.isSystem) paint(row, lookOf(message).copy(joined = row.joined), message.isIncoming)
+        if (!message.isSystem) paint(row, lookOf(message).copy(joined = row.joined, textSize = textSize), message.isIncoming)
         val status = statusOf(message, isRepeated = row.joined.below && getItem(position + 1).status == message.status)
         row.status.showText(if (hasBubble) status else "")
         row.fileStatus.showText(if (hasBubble) "" else status)
         row.fileStatus.setTextColor(if (message.status.isProblem) visibleOn(FAILED_COLOR, palette.background) else palette.dimText)
         if (row.shownFiles != message.attachments) showFiles(row, message.attachments)
         row.reactions.showText(message.reactions.joinToString("  ") { if (it.count > 1) "${it.emoji} ${it.count}" else it.emoji })
+    }
+
+    /** A row that is still moving must not take that along to its next message. */
+    override fun onViewDetachedFromWindow(row: Row) {
+        row.itemView.animate().cancel()
+        row.body.animate().cancel()
+        row.itemView.translationY = 0f
+        row.body.scaleX = 1f
+        row.body.scaleY = 1f
     }
 
     private fun lookOf(message: Message): Look {
@@ -271,7 +285,7 @@ class MessageAdapter(
         if (row.look == look) return
         row.look = look
         row.bubble.background = look.bubbleColor?.let { BubbleDrawable(row.itemView.context, it, shape, isIncoming, look.joined) }
-        row.text.textSize = settings.textSizeSp * look.scale
+        row.text.textSize = look.textSize * look.scale
         listOf(row.text, row.status).forEach { it.setTextColor(look.textColor) }
         row.text.setLinkTextColor(look.textColor)
     }
@@ -316,7 +330,7 @@ class MessageAdapter(
             val view = if (hasPicture) picture(attachment) else fileLabel(attachment)
             view.setOnClickListener {
                 val message = row.message() ?: return@setOnClickListener
-                if (selected.isEmpty() && !message.status.isProblem) taps.onAttachment(message, attachment) else taps.onTap(message, MessagePart(message.id, attachment.position), view)
+                if (selected.isEmpty() && !message.status.isProblem) taps.onAttachment(message, attachment, view) else taps.onTap(message, MessagePart(message.id, attachment.position), view)
             }
             view.setOnLongClickListener { row.message()?.let { taps.onHold(it, MessagePart(it.id, attachment.position)) }; true }
             val size = if (hasPicture) dp(PICTURE_DP) else WRAP

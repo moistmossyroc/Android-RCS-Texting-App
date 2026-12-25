@@ -103,13 +103,24 @@ class LookSettingsActivity : Activity() {
         page.choice("Emoji Skin Tone", SkinTone.entries, settings.skinTone, { it.label }, "For the reactions this app offers. Your keyboard has its own.", preview = { tone ->
             label("${tone.applyTo("\uD83D\uDC4D")} ${tone.applyTo("\uD83D\uDC4B")}   ${tone.label}", 18, palette.text)
         }) { settings.skinTone = it }
+        page.switch("Smooth Motion", settings.smoothMotion, "New messages slide in, the chat moves along with the keyboard, and photos open out of their bubble.") { settings.smoothMotion = it }
+        page.section("App Icon")
+        page.choice("App Icon", AppIcon.entries, AppIcon.current(this), { it.label }, "On your home screen, the old icon goes away. Drag the new one there from your apps.", preview = { icon ->
+            row().apply {
+                setPadding(0, dp(6), 0, dp(6))
+                addView(ImageView(context).apply { setImageResource(icon.picture) }, LinearLayout.LayoutParams(dp(48), dp(48)))
+                addView(label(icon.label, 17, palette.text).apply { setPadding(dp(16), 0, 0, 0) })
+            }
+        }) { AppIcon.use(this, it) }
         page.section("Chat List")
+        page.choice("Row Height", ListDensity.entries, settings.listDensity, { it.label }, "Roomy shows two lines of the last message.") { settings.listDensity = it }
+        page.switch("Photos in the List", settings.showsListPhotos, "A small copy of the photo or video when that is the newest message.") { settings.showsListPhotos = it }
         page.switch("One-Handed List", settings.startListLower, "Starts the list lower, within reach of your thumb. It moves up as you scroll.") { settings.startListLower = it }
         page.section("Text")
         page.choice("Text Font", TextFont.entries, settings.textFont, { it.label }, preview = { font ->
             label(font.label, 18, palette.text).apply { typeface = font.typeface }
         }) { settings.textFont = it }
-        page.choice("Text Size", TEXT_SIZES.keys.toList(), settings.textSizeSp, { TEXT_SIZES[it] ?: "$it" }, preview = { size ->
+        page.choice("Text Size", TEXT_SIZES.keys.toList(), settings.textSizeSp, { TEXT_SIZES[it] ?: "$it" }, "Or pinch with two fingers in a chat.", preview = { size ->
             label(TEXT_SIZES.getValue(size), size, palette.text)
         }) { settings.textSizeSp = it }
         page.show()

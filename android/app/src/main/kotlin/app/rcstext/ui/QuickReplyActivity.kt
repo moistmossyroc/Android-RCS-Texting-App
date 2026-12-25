@@ -177,7 +177,7 @@ class QuickReplyActivity : Activity(), MessageRepository.Listener, MessageTaps {
 
     override fun onTap(message: Message, part: MessagePart, bubble: View) = openChat()
     override fun onHold(message: Message, part: MessagePart?) = openChat()
-    override fun onAttachment(message: Message, attachment: Attachment) = openAttachment(attachment)
+    override fun onAttachment(message: Message, attachment: Attachment, picture: View) = openAttachment(attachment, picture)
     override fun onLink(url: String) = openLink(url)
 
     companion object {

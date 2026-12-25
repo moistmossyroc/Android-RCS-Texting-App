@@ -586,6 +586,9 @@ class MessageRepository(private val context: Context, private val notifier: Mess
         readToReport.clear()
     }
 
+    /** [until] null takes it off, 0 keeps it for good. */
+    fun setPin(messageId: String, until: Long?) = change { store.setPin(messageId, until, System.currentTimeMillis()) }
+
     private fun change(action: () -> Unit) = worker.execute {
         EventLog.catching("changing messages", action)
         notifyListeners()

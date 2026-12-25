@@ -32,6 +32,8 @@ data class Conversation(
     val isSpam: Boolean = false,
     val isCodes: Boolean = false,
     val needsReply: Boolean = false,
+    /** The photo or video of the newest message. */
+    val newestPicture: Attachment? = null,
 ) {
     /** Copied from the phone and not yet matched to a Google Messages chat, so nothing can be sent to it. */
     val isImported: Boolean get() = id.startsWith(IMPORTED_PREFIX) && !isNotes
@@ -86,6 +88,9 @@ data class Reaction(val emoji: String, val count: Int, val isMine: Boolean) {
         }
     }
 }
+
+/** Stays above the chat [until] then, or until it is taken off when that is 0. */
+data class PinnedMessage(val message: Message, val until: Long)
 
 /** The start of an answered message, shown above the answer. */
 data class Quote(val messageId: String, val sender: String, val text: String)

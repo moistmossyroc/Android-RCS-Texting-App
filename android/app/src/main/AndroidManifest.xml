@@ -35,16 +35,24 @@
         android:icon="@mipmap/ic_launcher"
         android:label="MMR Messages"
         android:theme="@style/AppTheme">
-        <activity android:name=".ui.ConversationListActivity" android:exported="true" android:launchMode="singleTop">
+        <activity android:name=".ui.ChatListActivity" android:exported="false" android:launchMode="singleTop" />
+        <!-- One of these is on, see AppIcon.kt. The first has the name the list screen used to have, so icons already on a home screen stay. -->
+        <activity-alias android:name=".ui.ConversationListActivity" android:targetActivity=".ui.ChatListActivity" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <activity-alias android:name=".ui.ThemedIcon" android:targetActivity=".ui.ChatListActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_themed">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <activity
             android:name=".ui.ThreadActivity"
             android:exported="false"
-            android:parentActivityName=".ui.ConversationListActivity"
+            android:parentActivityName=".ui.ChatListActivity"
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ui.NewChatActivity" android:exported="false" />
         <activity android:name=".ui.SearchActivity" android:exported="false" />

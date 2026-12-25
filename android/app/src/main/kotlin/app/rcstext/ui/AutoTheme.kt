@@ -26,7 +26,7 @@ object DayAndNight : Application.ActivityLifecycleCallbacks {
     override fun onActivityPreCreated(activity: Activity, savedInstanceState: Bundle?) = follow(activity)
     override fun onActivityPreStarted(activity: Activity) = follow(activity)
 
-    private fun follow(activity: Activity) { if (activity.app.settings.followDayAndNight(activity.resources.configuration)) ChatsWidget.refresh(activity) }
+    private fun follow(activity: Activity) { if (activity.app.settings.followDayAndNight(activity.resources.configuration) || activity.app.settings.followWallpaper(activity)) ChatsWidget.refresh(activity) }
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
     override fun onActivityStarted(activity: Activity) = Unit
@@ -62,7 +62,7 @@ private fun AppSettings.keepThemeInUse(palette: Palette) {
 /** The look in use now becomes the day's or the night's, depending on how light it is. */
 fun AppSettings.startDayAndNight(way: AutoTheme, palette: Palette) {
     if (autoTheme == AutoTheme.OFF && way != AutoTheme.OFF) isNightThemeInUse = !palette.isLight
-    if (way != AutoTheme.OFF) keepThemeInUse(palette)
+    if (way != AutoTheme.OFF) { keepThemeInUse(palette); wallpaperTheme = null }
     autoTheme = way
 }
 

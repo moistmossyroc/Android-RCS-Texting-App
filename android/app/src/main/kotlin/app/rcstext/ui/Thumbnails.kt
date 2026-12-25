@@ -18,7 +18,7 @@ import java.util.concurrent.Executors
 /** Small versions of photos and videos, made off the main thread and kept in memory while a chat is open. */
 class Thumbnails(private val context: Context) {
     fun show(attachment: Attachment, view: ImageView, size: Int) {
-        val key = attachment.path.ifEmpty { attachment.source }
+        val key = attachment.path.ifEmpty { attachment.source } + "@$size" // a small one would be blurry in a chat
         view.tag = key
         cache.get(key)?.let { return view.setImageBitmap(it) }
         threads.execute {

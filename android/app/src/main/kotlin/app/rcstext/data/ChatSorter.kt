@@ -27,6 +27,7 @@ class ChatSorter(private val store: MessageStore, private val contacts: ContactB
         val rules = rules()
         val now = System.currentTimeMillis()
         val newest = store.newestMessages()
+        val pictures = if (settings.showsListPhotos) store.firstPictures(newest.values.map { it.id }) else emptyMap()
         return chats.map { chat ->
             val last = newest[chat.id] ?: return@map chat.copy(isSpam = isSpam(rules, chat.spamChoice, isUnknown = false, hasWritten = false, emptyList()))
             val facts = known[chat.id]?.takeIf { it.newestId == last.id }?.facts ?: store.factsAbout(chat.id).also { known[chat.id] = Known(last.id, it) }
@@ -34,6 +35,7 @@ class ChatSorter(private val store: MessageStore, private val contacts: ContactB
             val sorted = chat.copy(
                 isSpam = isSpam(rules, chat.spamChoice, isUnknown, facts.hasWritten, facts.received),
                 isCodes = isUnknown && !facts.hasWritten && isCodeSender(facts.received),
+                newestPicture = if (chat.isPrivate) null else pictures[last.id],
             )
             sorted.copy(needsReply = needsReply(sorted, last.isIncoming && parseTextReaction(last.text) == null, last.sentAt, !isUnknown || facts.hasWritten, chat.answeredAt, now))
         }

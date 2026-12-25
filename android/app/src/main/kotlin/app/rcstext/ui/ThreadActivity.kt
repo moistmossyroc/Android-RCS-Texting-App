@@ -47,6 +47,7 @@ import app.rcstext.model.pickedFrom
 import app.rcstext.model.SimChoice
 import app.rcstext.utils.SendWay
 import app.rcstext.utils.copyText
+import app.rcstext.utils.countArrivals
 import app.rcstext.utils.readableTextColor
 import app.rcstext.utils.findCode
 import app.rcstext.utils.visibleOn
@@ -81,6 +82,9 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
     private lateinit var photoPanel: PhotoPanel
     private lateinit var strip: AttachedStrip
     private lateinit var replyStrip: ReplyStrip
+    private lateinit var pinBar: PinBar
+    private lateinit var keyboardRoom: KeyboardRoom
+    private val refreshPins = Runnable { if (isShowing) onDataChanged() }
     private lateinit var typingDots: TypingDots
     private val typing = TypingReporter { app.repository.setTyping(conversationId, it) }
     private lateinit var simChip: SimChip
@@ -128,11 +132,13 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
         strip = AttachedStrip(this, palette, thumbnails, ::crop) { photoPanel.refreshChosen(); showSendButton() }
         photoPanel = PhotoPanel(this, palette, panelButtons(), chosen = { strip.picked.map { it.source } }, onTap = ::togglePhoto)
         replyStrip = ReplyStrip(this, palette)
+        pinBar = PinBar(this, palette) { jumpTo = it.id; onDataChanged() }
         simChip = SimChip(this, ::openSims)
         simWarning = SimWarning(this, ::openSims)
         bridgeBanner = BridgeBanner(this)
         val composer = composer()
         val content = column().apply {
+            addView(pinBar.view, LinearLayout.LayoutParams(MATCH, WRAP))
             addView(scrollHelp.view, LinearLayout.LayoutParams(MATCH, 0, 1f))
             addView(typingDots, LinearLayout.LayoutParams(dp(58), dp(32)).apply { setMargins(dp(14), 0, 0, dp(6)) })
             addView(replyStrip.view, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -146,7 +152,8 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
         strip.show()
         jumpTo = intent.getStringExtra(EXTRA_MESSAGE)
         selectionBar = SelectionBar(this, palette, header()) { select(emptyList()) }
-        setScreen(palette, selectionBar.view, content)
+        keyboardRoom = setScreen(palette, selectionBar.view, content)
+        keyboardRoom.panelHeight = { if (photoPanel.isOpen) photoPanel.view.height else 0 }
         lockCover = LockCover(this, conversationId, ::startShowing)
         if (savedInstanceState == null) receiveShared()
         fileThread.execute {
@@ -163,12 +170,25 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
         this.adapter = this@ThreadActivity.adapter
         addItemDecoration(SelectionMarks(context, palette, selected, { this@ThreadActivity.adapter.partViews(it) }))
         TimePull(context, palette, this@ThreadActivity.adapter) { selected.isEmpty() }.attachTo(this)
+        addOnItemTouchListener(PinchToResize(context, { this@ThreadActivity.adapter.textSize }, {
+            this@ThreadActivity.adapter.textSize = it
+            input.textSize = it.toFloat()
+        }, ::keepTextSize))
         addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
                 val first = (view.layoutManager as LinearLayoutManager).findFirstVisibleItemPosition()
                 if (dy < 0 && first in 0..LOAD_AHEAD) loadOlder()
             }
         })
+    }
+
+    /** This screen has the new size already, so it needn't be drawn again for it. */
+    private fun keepTextSize() {
+        if (adapter.textSize == app.settings.textSizeSp) return
+        val isUpToDate = shownVersion == app.settings.version
+        app.settings.textSizeSp = adapter.textSize
+        // The version goes up in a call Android has already put in line.
+        if (isUpToDate) list.post { shownVersion = app.settings.version }
     }
 
     /** Back, picture, name and SIM; the name and the arrow both open the chat's own page. */
@@ -205,7 +225,7 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
 
     /** From an alert there is no chat list behind this screen yet. */
     private fun goBack() {
-        if (isTaskRoot) startActivity(Intent(this, ConversationListActivity::class.java))
+        if (isTaskRoot) startActivity(Intent(this, ChatListActivity::class.java))
         finish()
     }
 
@@ -240,6 +260,7 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
     }
 
     private fun stopShowing() {
+        list.removeCallbacks(refreshPins)
         isShowing = false
         typing.stop()
         popup.close()
@@ -286,6 +307,11 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
                 }
             }
         }
+        app.repository.load({ it.pins(conversationId, System.currentTimeMillis()) }) { pins ->
+            pinBar.show(pins)
+            list.removeCallbacks(refreshPins)
+            pins.filter { it.until > 0 }.minOfOrNull { it.until }?.let { list.postDelayed(refreshPins, (it - System.currentTimeMillis()).coerceAtLeast(0) + 500) }
+        }
         app.repository.load({ store ->
             // Coming from search: load far enough back to include that message.
             jumpTo?.let(store::message)?.let { messageLimit = maxOf(messageLimit, store.countSince(conversationId, it.sentAt) + LOAD_AHEAD * 2) }
@@ -299,6 +325,7 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
             val before = adapter.currentList.lastOrNull()?.sentAt ?: Long.MAX_VALUE
             val newestChanged = messages.lastOrNull()?.id != adapter.currentList.lastOrNull()?.id
             if (app.settings.playReceivedSound && messages.lastOrNull()?.let { it.isIncoming && it.sentAt > before } == true && newestChanged) playReceivedSound(this)
+            val arrivals = if (app.settings.smoothMotion && jumpTo == null) countArrivals(adapter.currentList, messages) else 0
             adapter.submitList(messages) {
                 // A sent message gets a new id once Google has it.
                 if (selected.isNotEmpty() && selected.retainAll(messages.flatMapTo(HashSet()) { it.parts() })) showSelectionBar()
@@ -309,6 +336,7 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
                     (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(target, dp(80))
                 } else if (newestChanged && (wasAtBottom || messages.lastOrNull()?.isIncoming == false)) {
                     list.scrollToPosition(messages.size - 1)
+                    list.slideInNewest(arrivals, adapter)
                 } else if (newestChanged) scrollHelp.noteNew(messages.takeLastWhile { it.sentAt > before }.count { it.isIncoming })
             }
         }
@@ -370,8 +398,8 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
                 }
             })
             openKeyboardOnlyOnTap()
-            setOnClickListener { photoPanel.close() }
-            setOnFocusChangeListener { _, hasFocus -> if (hasFocus) photoPanel.close() }
+            setOnClickListener { panelToKeyboard() }
+            setOnFocusChangeListener { _, hasFocus -> if (hasFocus) panelToKeyboard() }
             // GIFs, stickers and pictures from the keyboard, and pasted pictures.
             setOnReceiveContentListener(arrayOf("image/*", "video/*")) { _, content ->
                 val uris = List(content.clip.itemCount) { content.clip.getItemAt(it).uri }.filterNotNull()
@@ -456,7 +484,8 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
 
     private fun keyboard() = getSystemService(InputMethodManager::class.java)
     private fun hideKeyboard() { keyboard().hideSoftInputFromWindow(input.windowToken, 0); input.clearFocus() }
-    private fun showKeyboard() { photoPanel.close(); input.requestFocus(); keyboard().showSoftInput(input, 0) }
+    private fun panelToKeyboard() { if (photoPanel.isOpen) { keyboardRoom.hold(); photoPanel.close() } }
+    private fun showKeyboard() { panelToKeyboard(); input.requestFocus(); keyboard().showSoftInput(input, 0) }
 
     /** The SIM is looked at again at the moment of sending. When it is gone, the text stays where it is. */
     private fun sendTypedText(sendAt: Long = 0) {
@@ -642,7 +671,7 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
     }
 
     override fun onHold(message: Message, part: MessagePart?) = toggle(message, part)
-    override fun onAttachment(message: Message, attachment: Attachment) = openAttachment(attachment)
+    override fun onAttachment(message: Message, attachment: Attachment, picture: View) = openAttachment(attachment, picture)
     override fun onLink(url: String) = openLink(url)
 
     private fun decideFailed(message: Message) = showActions("Not sent", listOfNotNull(
@@ -694,6 +723,8 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
             add(PopupAction(R.drawable.ic_forward, "Forward") { actions.forward(one) })
             add(PopupAction(R.drawable.ic_delete, "Delete") { actions.confirmDelete(listOf(picked)) {} })
             if (!message.isUnsent) add(PopupAction(R.drawable.ic_schedule, "Remind me") { chooseReminder(message) })
+            val pin = pinBar.pins.firstOrNull { it.message.id == message.id }
+            if (!message.isUnsent) add(PopupAction(R.drawable.ic_pin, if (pin == null) "Pin to the top" else "Unpin") { if (pin == null) choosePinTime(message) else takePinOff(pin) })
             add(PopupAction(R.drawable.ic_info, "Show info") { actions.showInfo(message) })
             if (code == null) add(PopupAction(R.drawable.ic_select, "Select messages") { toggle(message, part) })
         }
