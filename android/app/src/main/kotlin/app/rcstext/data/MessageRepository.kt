@@ -430,9 +430,9 @@ class MessageRepository(private val context: Context, private val notifier: Mess
 
     /** Slow. Not for the main thread. */
     fun writeBackup(target: Uri, onProgress: (Int, Int) -> Unit): Boolean = writeBackup(context, store, target, onProgress)
-    fun readBackup(source: Uri, onProgress: (Int) -> Unit): Int? = readBackup(context, store, source, onProgress).also { notifyListeners() }
+    fun readBackup(source: Uri, onProgress: (Int) -> Unit): RestoreResult? = readBackup(context, store, source, onProgress).also { notifyListeners() }
     fun writeToFolder(folder: Uri, shouldStop: () -> Boolean, onProgress: (Int, Int) -> Unit): FolderBackupResult = writeToFolder(context, store, folder, shouldStop, onProgress)
-    fun readFromFolder(folder: Uri, onProgress: (Int) -> Unit): Int? = readFromFolder(context, store, folder, onProgress).also { notifyListeners() }
+    fun readFromFolder(folder: Uri, onProgress: (Int) -> Unit): RestoreResult? = readFromFolder(context, store, folder, onProgress).also { notifyListeners() }
 
     val pictures by lazy { PictureReader(context, store) }
     /** The latest pictures, so they can be found right after they came in. The rest is read while charging. */

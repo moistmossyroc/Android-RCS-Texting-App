@@ -10,6 +10,9 @@ import android.widget.TextView
 import app.rcstext.R
 import app.rcstext.app
 import app.rcstext.data.FolderBackupResult
+import app.rcstext.data.RestoreResult
+import app.rcstext.data.hasRestoredLook
+import app.rcstext.data.useRestoredLook
 import app.rcstext.notify.BackupJob
 import app.rcstext.utils.fullTime
 import java.text.SimpleDateFormat
@@ -36,7 +39,7 @@ class BackupActivity : Activity() {
         if (folder != null) page.row("Back Up Now", summary = "Only copies what is new.") { if (claim()) backUp(folder) else showToast("Still working") }
         page.row("Restore from a Folder", summary = "Adds what is missing here, from the newest copy.") { if (isBusy) showToast("Still working") else pickFolder(RESTORE_FOLDER) }
         page.section("One File")
-        page.row("Save a Backup", summary = "All chats, notes, photos and files in one zip. You choose where it goes. It isn't locked with a password, so keep it somewhere private.") {
+        page.row("Save a Backup", summary = "All chats, notes, photos, files and settings in one zip. You choose where it goes. It isn't locked with a password, so keep it somewhere private.") {
             if (isBusy) return@row showToast("Still working")
             val name = "MMR-Messages-" + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) + ".zip"
             ask(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE, name), SAVE)
@@ -48,7 +51,7 @@ class BackupActivity : Activity() {
         page.section("Status")
         status = page.row("Last Backup", summary = lastLine())
         page.section("Not in It")
-        page.row("Google sign-in and settings", summary = "On a new phone you pair again and pick your theme and SIMs again.")
+        page.row("Google sign-in, SIM choices and trash", summary = "On a new phone you pair again and pick your SIMs again. What was in the trash doesn't come back.")
         page.show()
         if (isBusy) status.text = "Working on it"
     }
@@ -100,12 +103,21 @@ class BackupActivity : Activity() {
         if (isSaved) "Saved ${fullTime(System.currentTimeMillis())}" else "That didn't work. Is there enough room? The file there isn't complete."
     }
 
-    private fun restore(read: (onProgress: (Int) -> Unit) -> Int?) = work("Reading it. Keep this page open.") { say ->
-        when (val added = read { if (it % 20 == 0) say("Restoring, %,d files so far. Keep this page open.".format(it)) }) {
-            null -> "That isn't a backup from this version of the app"
-            0 -> "Everything in it is already here"
-            else -> "%,d messages restored".format(added)
+    private fun restore(read: (onProgress: (Int) -> Unit) -> RestoreResult?) = work("Reading it. Keep this page open.") { say ->
+        val result = read { if (it % 20 == 0) say("Restoring, %,d files so far. Keep this page open.".format(it)) }
+        if (result != null && hasRestoredLook(this)) runOnUiThread { if (!isDestroyed) askForLook() }
+        when {
+            result == null -> "That isn't a backup from this version of the app, or its messages are damaged"
+            !result.isComplete -> "%,d messages restored. The backup is incomplete, so some photos or files may be missing.".format(result.messages)
+            result.messages == 0 -> "Everything in it is already here"
+            else -> "%,d messages restored".format(result.messages)
         }
+    }
+
+    private fun askForLook() = confirm("Use its settings too?", "Themes, chat colors, backgrounds and all other settings from the backup take the place of the ones you have now.", "Use them") {
+        useRestoredLook(this)
+        app.notifier.applyAlertSettings(null)
+        recreate()
     }
 
     private fun work(first: String, job: (say: (String) -> Unit) -> String) {

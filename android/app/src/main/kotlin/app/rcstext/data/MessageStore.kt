@@ -442,14 +442,19 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
                     if (here == null) insert("conversations", values(row).apply { put("id", id) })
                 }
             }
-            old.rawQuery("SELECT * FROM messages WHERE id NOT LIKE 'tmp_%' AND NOT $IN_TRASH", null).use { row -> // nothing unsent, or it would go out now
+            old.rawQuery("SELECT * FROM messages WHERE NOT $IN_TRASH", null).use { row ->
                 while (row.moveToNext()) {
                     val message = row.toMessage()
                     val sentHere = db.rawQuery("SELECT sent_at FROM messages WHERE id = ?", arrayOf(message.id)).use { if (it.moveToFirst()) it.getLong(0) else null }
                     if (sentHere != null && (!message.isImported || abs(sentHere - message.sentAt) < 5000)) continue
                     val id = if (sentHere == null) message.id else message.id.replaceFirst(":", ":r")
                     val chat = chats[message.conversationId] ?: message.conversationId
-                    if (insert("messages", values(row).apply { put("id", id); put("conversation_id", chat) }) < 0) continue
+                    val isPlaceholder = message.id.startsWith("tmp_")
+                    if (isPlaceholder && hasTwin(db, message, chat)) continue
+                    val stored = values(row).apply { put("id", id); put("conversation_id", chat) }
+                    // Nothing may go out by itself now. The user can still send it with a tap.
+                    if (message.status.isWaiting) stored.apply { put("status", DeliveryStatus.FAILED.name); put("sent_at", minOf(message.sentAt, System.currentTimeMillis())) }
+                    if (insert("messages", stored) < 0) continue
                     added[message.id] = id
                     touched += chat
                 }
@@ -477,12 +482,28 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
                 old.rawQuery("SELECT * FROM $table", null).use { row -> while (row.moveToNext()) added[row.getString(0)]?.let { insert(table, values(row).apply { put("id", it) }) } }
             }
             added.values.forEach { db.delete("deleted_messages", "id IN (?, ?)", arrayOf(it, DELETED_TEXT + it)) }
-            touched.forEach { db.execSQL("UPDATE chat_options SET deleted_before = 0 WHERE conversation_id = ?", arrayOf(it)) }
+            // Only when something from before that came back, or everything deleted there would return from Google too.
+            touched.forEach { db.execSQL("UPDATE chat_options SET deleted_before = 0 WHERE conversation_id = ?1 AND deleted_before >= (SELECT MIN(sent_at) FROM messages WHERE conversation_id = ?1)", arrayOf(it)) }
+            old.rawQuery("SELECT * FROM deleted_messages", null).use { row ->
+                while (row.moveToNext()) {
+                    val id = row.getString(0)
+                    val isHere = if (id.startsWith(DELETED_TEXT)) hasText(db, id.removePrefix(DELETED_TEXT)) else exists(db, id)
+                    if (!isHere) insert("deleted_messages", values(row).apply { put("conversation_id", chats[row.getString(1)] ?: row.getString(1)) })
+                }
+            }
         }
         privateIds = null
         touched.forEach(::removeImportedDuplicates)
-        added.size
+        added.values.count { exists(readableDatabase, it) } // without the doubles that just went again
     }
+
+    private fun hasText(db: SQLiteDatabase, id: String) = db.rawQuery("SELECT 1 FROM messages WHERE id = ? AND text != ''", arrayOf(id)).use { it.count > 0 }
+
+    /** Whether a message of ours that had no id from Google yet in the backup is here by now, under its real one. */
+    private fun hasTwin(db: SQLiteDatabase, message: Message, chatId: String): Boolean = db.rawQuery(
+        "SELECT 1 FROM messages WHERE conversation_id = ? AND is_incoming = 0 AND ${trimmed("text")} = ? AND ABS(sent_at - ${message.sentAt}) < $TWIN_BEFORE_MS LIMIT 1",
+        arrayOf(chatId, message.text.trim()),
+    ).use { it.count > 0 }
 
     fun saveMessages(messages: List<Message>) = inTransaction { db ->
         val deleted = DeletedMessages(deletedMessages(db) + trashedMessages(db))

@@ -17,6 +17,9 @@ import app.rcstext.utils.SkinTone
 import app.rcstext.utils.colorFor
 import app.rcstext.utils.mixColors
 import app.rcstext.utils.readableTextColor
+import org.json.JSONObject
+
+private val ONLY_HERE = setOf("backup_folder", "last_backup", "last_folder_backup", "folder_backup_failed", "sms_refusal_shown", "default_sim", "delete_codes_since")
 
 /** Until the user makes a list of their own. */
 private const val STARTER_SPAM_WORDS = "unpaid toll\ngift card\nfinal notice\nclaim your\npre-approved\nact now\nyou have won\nyour package\nremote job\ncrypto"
@@ -75,6 +78,34 @@ class AppSettings(context: Context) {
     // Kept in a property because Android only holds on to it weakly.
     private val onChange = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> version++ }
     init { stored.registerOnSharedPreferenceChangeListener(onChange) }
+
+    /** For the backup, without what only means something on this phone. The type is kept with each value. */
+    fun exported(): String = JSONObject().apply {
+        stored.all.filterKeys(::isPortable).forEach { (key, value) ->
+            val type = when (value) { is Int -> "int"; is Long -> "long"; is Boolean -> "boolean"; is String -> "text"; else -> return@forEach }
+            put(key, JSONObject().put(type, value))
+        }
+    }.toString()
+
+    /** Takes the place of all settings that a backup can hold. */
+    fun useExported(text: String) {
+        val given = JSONObject(text)
+        stored.edit().apply {
+            stored.all.keys.filter(::isPortable).forEach(::remove)
+            given.keys().asSequence().filter(::isPortable).forEach { key ->
+                val value = given.getJSONObject(key)
+                when (value.keys().next()) {
+                    "int" -> putInt(key, value.getInt("int"))
+                    "long" -> putLong(key, value.getLong("long"))
+                    "boolean" -> putBoolean(key, value.getBoolean("boolean"))
+                    "text" -> putString(key, value.getString("text"))
+                }
+            }
+        }.apply()
+    }
+
+    /** SIMs have other numbers on another phone, and codes that came back must not be deleted right away. */
+    private fun isPortable(key: String) = key !in ONLY_HERE && !key.startsWith("sim_")
 
     var accentColor: Int
         get() = stored.getInt("accent", Palette.COLORS[1])

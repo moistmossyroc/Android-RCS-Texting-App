@@ -73,6 +73,7 @@ fun writeToFolder(context: Context, store: MessageStore, tree: Uri, shouldStop: 
         zip.putNextEntry(ZipEntry(DATABASE))
         database.inputStream().use { it.copyTo(zip) }
         zip.closeEntry()
+        writeExtras(context, zip)
     }
     database.delete()
     // Under another name first, so that a run that breaks off never damages the last good copy.
@@ -92,17 +93,31 @@ fun writeToFolder(context: Context, store: MessageStore, tree: Uri, shouldStop: 
     FolderBackupResult.DONE
 }.onFailure { EventLog.addError("backing up to the folder", it) }.getOrDefault(FolderBackupResult.FAILED)
 
-/** Adds what is missing here from the newest copy in the folder. Null when there is none. */
-fun readFromFolder(context: Context, store: MessageStore, tree: Uri, onProgress: (files: Int) -> Unit): Int? = runCatching {
-    val folder = open(context, tree)
-    val newest = checkNotNull(folder.entries.keys.filter { it.startsWith(MESSAGES_PREFIX) && it.endsWith(".zip") }.maxOrNull()) { "no messages in it" }
-    val database = scratch(context)
-    ZipInputStream(checkNotNull(context.contentResolver.openInputStream(folder.entries.getValue(newest).uri)).buffered(1 shl 16)).use { zip ->
-        while (true) { val entry = zip.nextEntry ?: break; if (entry.name == DATABASE) database.outputStream().use(zip::copyTo) }
-    }
+/** Adds what is missing here from the newest copy in the folder that can be read. Null when there is none. */
+fun readFromFolder(context: Context, store: MessageStore, tree: Uri, onProgress: (files: Int) -> Unit): RestoreResult? {
     val files = RestoredFiles(mediaFolder(context), onProgress)
-    if (MEDIA_FOLDER in folder.entries) folder.folder(MEDIA_FOLDER).entries.forEach { (name, entry) ->
-        if (File(mediaFolder(context), File(name).name).length() != entry.size) checkNotNull(context.contentResolver.openInputStream(entry.uri)).use { files.add(name, it) }
+    return runCatching {
+        val folder = open(context, tree)
+        val copies = folder.entries.keys.filter { it.startsWith(MESSAGES_PREFIX) && it.endsWith(".zip") }.sortedDescending()
+        val database = checkNotNull(copies.firstNotNullOfOrNull { unpackMessages(context, folder.entries.getValue(it).uri) }) { "no messages in it" }
+        val problem = runCatching {
+            if (MEDIA_FOLDER in folder.entries) folder.folder(MEDIA_FOLDER).entries.forEach { (name, entry) ->
+                if (File(mediaFolder(context), File(name).name).length() != entry.size) checkNotNull(context.contentResolver.openInputStream(entry.uri)).use { files.add(name, it) }
+            }
+        }.onFailure { EventLog.addError("reading files from the folder", it) }.exceptionOrNull()
+        RestoreResult(files.finish(store, database), isComplete = problem == null)
+    }.onFailure { EventLog.addError("restoring from the folder", it); files.giveUp(); forgetRestoredLook(context) }.getOrNull()
+}
+
+/** Null when this copy is damaged. */
+private fun unpackMessages(context: Context, source: Uri): File? = runCatching {
+    val database = scratch(context)
+    forgetRestoredLook(context)
+    ZipInputStream(checkNotNull(context.contentResolver.openInputStream(source)).buffered(1 shl 16)).use { zip ->
+        while (true) {
+            val entry = zip.nextEntry ?: break
+            if (entry.name == DATABASE) database.outputStream().use(zip::copyTo) else readExtra(context, entry.name, zip)
+        }
     }
-    files.finish(store, database)
-}.onFailure { EventLog.addError("restoring from the folder", it) }.getOrNull()
+    database.takeIf { it.exists() }
+}.onFailure { EventLog.addError("a damaged copy in the backup folder", it) }.getOrNull()

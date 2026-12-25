@@ -164,6 +164,9 @@ enum class DeliveryStatus(val label: String) {
     /** Needs the user to do something. */
     val isProblem: Boolean get() = this == FAILED || this == NO_SIM || this == NEEDS_SMS
 
+    /** Not out yet, and would still go out by itself. */
+    val isWaiting: Boolean get() = this == SCHEDULED || this == QUEUED || this == SENDING || this == NO_SIM || this == NEEDS_SMS
+
     companion object {
         fun fromGoogle(name: String): DeliveryStatus = when {
             name.startsWith("INCOMING") -> RECEIVED
