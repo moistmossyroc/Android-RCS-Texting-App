@@ -6,6 +6,7 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import app.rcstext.utils.EventLog
 import java.io.File
+import java.io.InputStream
 import java.time.LocalDate
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -60,22 +61,28 @@ private class DocumentFolder(private val context: Context, private val tree: Uri
 
 private fun open(context: Context, tree: Uri) = DocumentFolder(context, tree, DocumentsContract.getTreeDocumentId(tree))
 
-/**
- * Brings the backup folder up to date: a copy of all messages for each of the last days, and every photo and file once.
- * Files stay there when they are deleted in the app. Can be stopped at any time, the next run goes on from there.
- */
-fun writeToFolder(context: Context, store: MessageStore, tree: Uri, shouldStop: () -> Boolean, onProgress: (done: Int, total: Int) -> Unit): FolderBackupResult = runCatching {
-    val folder = open(context, tree)
+/** The messages and settings in one zip. [copy] writes the database. */
+internal fun <T> zipMessages(context: Context, target: File, copy: (File) -> T): T {
     val database = scratch(context)
-    val zipped = File(context.cacheDir, "backup-messages.zip")
-    store.copyTo(database)
-    ZipOutputStream(zipped.outputStream().buffered(1 shl 16)).use { zip ->
+    val result = copy(database)
+    ZipOutputStream(target.outputStream().buffered(1 shl 16)).use { zip ->
         zip.putNextEntry(ZipEntry(DATABASE))
         database.inputStream().use { it.copyTo(zip) }
         zip.closeEntry()
         writeExtras(context, zip)
     }
     database.delete()
+    return result
+}
+
+/**
+ * Brings the backup folder up to date: a copy of all messages for each of the last days, and every photo and file once.
+ * Files stay there when they are deleted in the app. Can be stopped at any time, the next run goes on from there.
+ */
+fun writeToFolder(context: Context, store: MessageStore, tree: Uri, shouldStop: () -> Boolean, onProgress: (done: Int, total: Int) -> Unit): FolderBackupResult = runCatching {
+    val folder = open(context, tree)
+    val zipped = File(context.cacheDir, "backup-messages.zip")
+    zipMessages(context, zipped) { store.copyTo(it) }
     // Under another name first, so that a run that breaks off never damages the last good copy.
     folder.write(UNFINISHED, zipped)
     zipped.delete()
@@ -99,7 +106,7 @@ fun readFromFolder(context: Context, store: MessageStore, tree: Uri, onProgress:
     return runCatching {
         val folder = open(context, tree)
         val copies = folder.entries.keys.filter { it.startsWith(MESSAGES_PREFIX) && it.endsWith(".zip") }.sortedDescending()
-        val database = checkNotNull(copies.firstNotNullOfOrNull { unpackMessages(context, folder.entries.getValue(it).uri) }) { "no messages in it" }
+        val database = checkNotNull(copies.firstNotNullOfOrNull { unpackMessages(context) { context.contentResolver.openInputStream(folder.entries.getValue(it).uri) } }) { "no messages in it" }
         val problem = runCatching {
             if (MEDIA_FOLDER in folder.entries) folder.folder(MEDIA_FOLDER).entries.forEach { (name, entry) ->
                 if (File(mediaFolder(context), File(name).name).length() != entry.size) checkNotNull(context.contentResolver.openInputStream(entry.uri)).use { files.add(name, it) }
@@ -110,14 +117,14 @@ fun readFromFolder(context: Context, store: MessageStore, tree: Uri, onProgress:
 }
 
 /** Null when this copy is damaged. */
-private fun unpackMessages(context: Context, source: Uri): File? = runCatching {
+internal fun unpackMessages(context: Context, open: () -> InputStream?): File? = runCatching {
     val database = scratch(context)
     forgetRestoredLook(context)
-    ZipInputStream(checkNotNull(context.contentResolver.openInputStream(source)).buffered(1 shl 16)).use { zip ->
+    ZipInputStream(checkNotNull(open()).buffered(1 shl 16)).use { zip ->
         while (true) {
             val entry = zip.nextEntry ?: break
             if (entry.name == DATABASE) database.outputStream().use(zip::copyTo) else readExtra(context, entry.name, zip)
         }
     }
     database.takeIf { it.exists() }
-}.onFailure { EventLog.addError("a damaged copy in the backup folder", it) }.getOrNull()
+}.onFailure { EventLog.addError("a damaged copy in the backup", it) }.getOrNull()

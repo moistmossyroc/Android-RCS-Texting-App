@@ -6,7 +6,9 @@ import android.content.res.Configuration
 import android.graphics.Typeface
 import android.net.Uri
 import app.rcstext.R
+import app.rcstext.data.ComputerResult
 import app.rcstext.data.FolderBackupResult
+import app.rcstext.data.HomeComputer
 import app.rcstext.model.Conversation
 import app.rcstext.model.SimCard
 import app.rcstext.utils.nextTimeAt
@@ -26,7 +28,7 @@ import app.rcstext.utils.minutesNow
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val ONLY_HERE = setOf("backup_folder", "last_backup", "last_folder_backup", "folder_backup_failed", "sms_refusal_shown", "default_sim", "delete_codes_since")
+private val ONLY_HERE = setOf("backup_folder", "last_backup", "last_folder_backup", "folder_backup_failed", "home_computer", "last_computer_backup", "computer_backup_result", "sms_refusal_shown", "default_sim", "delete_codes_since")
 
 private val STARTER_TEMPLATES = listOf("On my way", "Can't talk right now, I'll text you later", "I'll call you back soon")
 
@@ -279,6 +281,17 @@ class AppSettings(context: Context) {
     fun noteFolderBackup(result: FolderBackupResult) = stored.edit().apply {
         putBoolean("folder_backup_failed", result == FolderBackupResult.FAILED)
         if (result == FolderBackupResult.DONE) putLong("last_folder_backup", System.currentTimeMillis())
+    }.apply()
+
+    /** Holds the key to the backup there, so it never goes into a backup itself. */
+    var homeComputer: HomeComputer?
+        get() = stored.getString("home_computer", null)?.let(HomeComputer::decode)
+        set(value) = stored.edit().putString("home_computer", value?.encode()).remove("computer_backup_result").apply()
+    val lastComputerBackupAt: Long get() = stored.getLong("last_computer_backup", 0)
+    val lastComputerResult: ComputerResult? get() = stored.getString("computer_backup_result", null)?.let { name -> ComputerResult.entries.firstOrNull { it.name == name } }
+    fun noteComputerBackup(result: ComputerResult) = stored.edit().apply {
+        putString("computer_backup_result", result.name)
+        if (result == ComputerResult.DONE) putLong("last_computer_backup", System.currentTimeMillis())
     }.apply()
 
     /** After how long an RCS message that hasn't arrived is reported. 0 never does. */

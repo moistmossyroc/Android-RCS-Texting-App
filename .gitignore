@@ -12,3 +12,4 @@ build/
 .gradle/
 .kotlin/
 .idea/
+*.exe

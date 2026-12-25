@@ -117,10 +117,11 @@ class MessageNotifier(private val context: Context) {
     }
 
     fun hideBackupProblem() = manager.cancel(BACKUP_ID)
-    fun showBackupProblem() {
+    fun showComputerProblem(text: String) = showBackupProblem("Home computer backup didn't work", text)
+    fun showBackupProblem(title: String = "Daily backup didn't work", text: String = "Check that the folder is still there and has room.") {
         val open = PendingIntent.getActivity(context, BACKUP_ID, Intent(context, BackupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        manager.notify(BACKUP_ID, Notification.Builder(context, SILENT_CHANNEL).setSmallIcon(R.drawable.ic_sync_off).setContentTitle("Daily backup didn't work")
-            .setContentText("Check that the folder is still there and has room.").setContentIntent(open).setAutoCancel(true).build())
+        manager.notify(BACKUP_ID, Notification.Builder(context, SILENT_CHANNEL).setSmallIcon(R.drawable.ic_sync_off).setContentTitle(title)
+            .setContentText(text).setContentIntent(open).setAutoCancel(true).build())
     }
 
     val bubbles = ChatBubbles(context)

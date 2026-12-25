@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MMR Messages</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<aside>
+  <header class="bar">
+    <img src="icon.svg" alt=""><h1>Messages</h1>
+    <button id="openBackup" title="Backup" aria-label="Backup"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.400 1a7.300 7.300 0 0 0-1.700-1l-.4-2.500h-4l-.4 2.500a7.300 7.300 0 0 0-1.700 1l-2.400-1-2 3.400 2 1.600a7.600 7.600 0 0 0 0 2l-2 1.600 2 3.400 2.400-1a7.300 7.300 0 0 0 1.700 1l.4 2.500h4l.4-2.500a7.300 7.300 0 0 0 1.700-1l2.400 1 2-3.400zM12 15.500a3.500 3.500 0 1 1 0-7 3.500 3.500 0 0 1 0 7z"/></svg></button>
+  </header>
+  <input id="search" type="search" placeholder="Search messages and people" autocomplete="off" spellcheck="false">
+  <p id="notice" hidden></p>
+  <nav id="chats"></nav>
+</aside>
+<main>
+  <header class="bar"><h2 id="chatName"></h2></header>
+  <section id="thread"></section>
+  <section id="backup" hidden></section>
+</main>
+<div id="viewer" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

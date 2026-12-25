@@ -475,6 +475,9 @@ class MessageRepository(private val context: Context, private val notifier: Mess
     fun writeToFolder(folder: Uri, shouldStop: () -> Boolean, onProgress: (Int, Int) -> Unit): FolderBackupResult = writeToFolder(context, store, folder, shouldStop, onProgress)
     fun readFromFolder(folder: Uri, onProgress: (Int) -> Unit): RestoreResult? = readFromFolder(context, store, folder, onProgress).also { notifyListeners() }
 
+    fun writeToComputer(computer: HomeComputer, shouldStop: () -> Boolean, onProgress: (Int, Int) -> Unit): ComputerResult = writeToComputer(context, store, computer, shouldStop, onProgress)
+    fun readFromComputer(computer: HomeComputer, onProgress: (Int) -> Unit): RestoreResult? = readFromComputer(context, store, computer, onProgress).also { notifyListeners() }
+
     val pictures by lazy { PictureReader(context, store) }
     /** The latest pictures, so they can be found right after they came in. The rest is read while charging. */
     fun readNewPictures() { if (context.app.settings.readsPictures) importThread.execute { pictures.readSome(NEW_PICTURES) } }

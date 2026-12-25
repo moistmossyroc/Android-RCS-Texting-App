@@ -3,18 +3,27 @@ package app.rcstext.ui
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.DocumentsContract
 import android.view.WindowManager
 import android.widget.TextView
 import app.rcstext.R
 import app.rcstext.app
+import app.rcstext.data.ComputerResult
 import app.rcstext.data.FolderBackupResult
+import app.rcstext.data.FoundComputer
+import app.rcstext.data.HomeComputer
 import app.rcstext.data.RestoreResult
+import app.rcstext.data.findComputers
 import app.rcstext.data.hasRestoredLook
+import app.rcstext.data.pairWith
 import app.rcstext.data.useRestoredLook
 import app.rcstext.notify.BackupJob
+import app.rcstext.notify.ComputerBackupJob
+import app.rcstext.utils.EventLog
 import app.rcstext.utils.fullTime
+import app.rcstext.utils.tidyCode
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -24,10 +33,13 @@ import kotlin.concurrent.thread
 /** One file with everything in it, wherever the user wants it, and back again. */
 class BackupActivity : Activity() {
     private lateinit var status: TextView
+    private lateinit var computerStatus: TextView // next to its buttons, the other one is far down
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val page = SettingsPage(this, "Backup")
+        page.section("Home Computer")
+        showComputer(page)
         page.section("Every Day")
         val folder = app.settings.backupFolder
         page.row("Folder", if (folder == null) "Off" else "", summary = if (folder == null) "Pick a folder on this phone. Each day, while charging, all messages, photos and files are kept up to date in it. It isn't locked with a password." else folderLine(folder)) {
@@ -56,7 +68,71 @@ class BackupActivity : Activity() {
         if (isBusy) status.text = "Working on it"
     }
 
-    private fun lastLine() = maxOf(app.settings.lastBackupAt, app.settings.lastFolderBackupAt).let { if (it == 0L) "None yet" else fullTime(it) } +
+    private fun showComputer(page: SettingsPage) {
+        val computer = app.settings.homeComputer
+        computerStatus = if (computer == null) page.row("Connect a Computer", summary = "Your own PC keeps a copy of all messages, photos and files, up to date each day while the phone charges on Wi-Fi. It goes straight to your PC, encrypted, with no cloud in between. Start MMR Messages on the PC first.") {
+            if (isBusy) showToast("Still working") else findComputer()
+        } else page.row(computer.name, summary = computerLine()) {
+            if (isBusy) return@row showToast("Still working")
+            showActions(computer.name, listOf(
+                BarAction(R.drawable.ic_sync, "Connect again") { findComputer() },
+                BarAction(R.drawable.ic_close, "Disconnect") { app.settings.homeComputer = null; ComputerBackupJob.schedule(this); app.notifier.hideBackupProblem(); recreate() },
+            ))
+        }
+        if (computer == null) return
+        page.row("Back Up to It Now", summary = "Only sends what is new.") { if (claim()) backUp(computer) else showToast("Still working") }
+        page.row("Restore from It", summary = "Adds what is missing here. Nothing on this phone is replaced or removed.") {
+            if (claim()) restore(computerStatus) { app.repository.readFromComputer(computer, it) } else showToast("Still working")
+        }
+    }
+
+    private fun computerLine(): String {
+        val last = app.settings.lastComputerBackupAt
+        val problem = app.settings.lastComputerResult?.problem.orEmpty()
+        return listOf(if (last == 0L) "No complete backup yet" else "Last backup ${fullTime(last)}", problem).filter { it.isNotEmpty() }.joinToString("\n")
+    }
+
+    private fun findComputer() {
+        showToast("Looking for it")
+        thread {
+            val found = findComputers()
+            runOnUiThread {
+                when {
+                    isDestroyed -> {}
+                    found.isEmpty() -> askText("Not found. Its address?", "") { typed -> if (typed.isNotEmpty()) askCode(FoundComputer(typed, typed)) }
+                    found.size == 1 -> askCode(found[0])
+                    else -> choose("Which one?", found.map { it.name }, -1) { askCode(found[it]) }
+                }
+            }
+        }
+    }
+
+    private fun askCode(found: FoundComputer) = askText("Code shown on ${found.name}", "") { typed ->
+        val code = tidyCode(typed) ?: return@askText showToast("The code has 12 letters and numbers")
+        if (!claim()) return@askText showToast("Still working")
+        work("Connecting", computerStatus) {
+            val result = runCatching { pairWith(found, code, Build.MODEL) }.onFailure { EventLog.addError("connecting to the computer", it) }.getOrNull()
+            result?.computer?.let { computer ->
+                app.settings.homeComputer = computer
+                ComputerBackupJob.schedule(this)
+                runOnUiThread { if (!isDestroyed) recreate() }
+            }
+            when {
+                result == null -> "Can't reach it. Is this phone on the same network, and did Windows ask to allow the program?"
+                result.computer == null -> "That code wasn't right, or it ran out"
+                else -> "Connected. The first backup runs the next time you charge."
+            }
+        }
+    }
+
+    /** After [claim]. */
+    private fun backUp(computer: HomeComputer) = work("Backing up. Keep this page open.", computerStatus) { say ->
+        val result = app.repository.writeToComputer(computer, { false }) { done, total -> if (done % 20 == 0 || done == total) say("%,d of %,d files are on the computer. Keep this page open.".format(done, total)) }
+        app.settings.noteComputerBackup(result)
+        if (result == ComputerResult.DONE) { app.notifier.hideBackupProblem(); "Saved ${fullTime(System.currentTimeMillis())}" } else result.problem
+    }
+
+    private fun lastLine() = maxOf(app.settings.lastBackupAt, app.settings.lastFolderBackupAt, app.settings.lastComputerBackupAt).let { if (it == 0L) "None yet" else fullTime(it) } +
         if (app.settings.backupFolder != null && app.settings.didFolderBackupFail) "\nThe last daily backup didn't work. Is the folder still there, with enough room?" else ""
 
     /** "primary:Documents/Backup" is how Android names a folder on the phone itself. */
@@ -103,13 +179,14 @@ class BackupActivity : Activity() {
         if (isSaved) "Saved ${fullTime(System.currentTimeMillis())}" else "That didn't work. Is there enough room? The file there isn't complete."
     }
 
-    private fun restore(read: (onProgress: (Int) -> Unit) -> RestoreResult?) = work("Reading it. Keep this page open.") { say ->
+    private fun restore(line: TextView = status, read: (onProgress: (Int) -> Unit) -> RestoreResult?) = work("Reading it. Keep this page open.", line) { say ->
         val result = read { if (it % 20 == 0) say("Restoring, %,d files so far. Keep this page open.".format(it)) }
         if (result != null && hasRestoredLook(this)) runOnUiThread { if (!isDestroyed) askForLook() }
         when {
             result == null -> "That isn't a backup from this version of the app, or its messages are damaged"
             !result.isComplete -> "%,d messages restored. The backup is incomplete, so some photos or files may be missing.".format(result.messages)
             result.messages == 0 -> "Everything in it is already here"
+            result.messages == 1 -> "1 message restored"
             else -> "%,d messages restored".format(result.messages)
         }
     }
@@ -120,13 +197,13 @@ class BackupActivity : Activity() {
         recreate()
     }
 
-    private fun work(first: String, job: (say: (String) -> Unit) -> String) {
-        status.text = first
+    private fun work(first: String, line: TextView = status, job: (say: (String) -> Unit) -> String) {
+        line.text = first
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         thread {
-            val result = job { text -> runOnUiThread { status.text = text } }
+            val result = job { text -> runOnUiThread { line.text = text } }
             release()
-            runOnUiThread { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); status.text = result; if (!isDestroyed) showToast(result) }
+            runOnUiThread { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); line.text = result; if (!isDestroyed) showToast(result) }
         }
     }
 

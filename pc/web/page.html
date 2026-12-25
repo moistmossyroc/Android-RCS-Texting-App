@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Chat.Name}}, {{.Year}}</title>
+<style>
+:root { color-scheme: light dark; --back: light-dark(#fff, #000); --text: light-dark(#202124, #eee); --dim: light-dark(#5f6368, #9e9e9e); --mine: light-dark(#e4e6eb, #303134); --theirs: #1976d2; }
+body { margin: 0 auto; max-width: 760px; padding: 0 16px 48px; background: var(--back); color: var(--text); font: 16px/1.4 Roboto, "Segoe UI", sans-serif; }
+header { position: sticky; top: 0; padding: 16px 0; background: var(--back); }
+h1 { margin: 0 0 4px; font-size: 24px; font-weight: 400; }
+nav a, nav b { margin-right: 12px; color: var(--dim); }
+h2 { margin: 24px 0 8px; color: var(--dim); font-size: 14px; font-weight: 400; text-align: center; }
+article { display: flex; flex-direction: column; align-items: flex-end; margin: 6px 0; }
+article.in { align-items: flex-start; }
+.bubble { max-width: 78%; padding: 8px 14px; border-radius: 18px; background: var(--mine); white-space: pre-wrap; overflow-wrap: anywhere; }
+.in .bubble { background: var(--theirs); color: #fff; }
+.system { color: var(--dim); font-size: 14px; text-align: center; margin: 8px 0; }
+small { margin: 2px 6px; color: var(--dim); }
+blockquote { margin: 0 0 6px; padding: 4px 10px; border-left: 3px solid; border-radius: 6px; background: #8883; font-size: 14px; }
+img, video { display: block; max-width: min(78%, 420px); max-height: 520px; margin: 3px 0; border-radius: 14px; }
+a { color: inherit; }
+</style>
+</head>
+<body>
+<header><h1>{{.Chat.Name}}</h1><nav>{{$year := .Year}}{{range .Years}}{{if eq . $year}}<b>{{.}}</b>{{else}}<a href="{{.}}.html">{{.}}</a>{{end}}{{end}}</nav></header>
+<main>
+{{$page := .}}{{range $index, $message := .Messages}}{{if $page.StartsDay $index}}<h2>{{day $message}}</h2>
+{{end}}{{if .IsSystem}}<p class="system">{{.Text}}</p>
+{{else}}<article{{if .IsIncoming}} class="in"{{end}}>{{if and .IsIncoming $page.Chat.IsGroup}}<small>{{.Sender}}</small>{{end}}
+{{range .Files}}{{if not .Path}}<small>A file the phone didn't have</small>{{else if eq .Kind "image"}}<a href="../../media/{{.Path}}"><img loading="lazy" src="../../media/{{.Path}}" alt="Photo"></a>{{else if eq .Kind "video"}}<video controls preload="none" src="../../media/{{.Path}}"></video>{{else if eq .Kind "audio"}}<audio controls preload="none" src="../../media/{{.Path}}"></audio>{{else}}<a class="bubble" href="../../media/{{.Path}}">{{or .Name .Path}}</a>{{end}}
+{{end}}{{if or .Text .Quote}}<div class="bubble">{{with .Quote}}<blockquote><b>{{.Sender}}</b><br>{{.Text}}</blockquote>{{end}}{{.Text}}</div>{{end}}
+<small title="{{exact .}}">{{clock .}} · {{if .IsRcs}}RCS{{else}}SMS/MMS{{end}}{{with .Status}} · {{.}}{{end}}{{range .Reactions}} {{.Emoji}}{{end}}</small></article>
+{{end}}{{end}}</main>
+</body>
+</html>

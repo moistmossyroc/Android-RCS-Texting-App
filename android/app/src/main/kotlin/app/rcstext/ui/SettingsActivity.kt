@@ -82,7 +82,7 @@ class SettingsActivity : Activity() {
             open(SetupActivity::class.java)
         }
         val saved = row("Saved on This Phone", summary = "Counting") { open(SavedActivity::class.java) }
-        row("Backup", summary = "Every day to a folder, or everything in one file.") { open(BackupActivity::class.java) }
+        row("Backup", summary = "To your home computer, a folder, or one file.") { open(BackupActivity::class.java) }
         val words = row("Find Words in Pictures", if (settings.readsPictures) "On" else "Off", "Counting") {
             confirm(if (settings.readsPictures) "Stop reading pictures?" else "Read pictures?", "The words in your photos and screenshots can then be searched. They are read on this phone, while it charges, and stay on it.", if (settings.readsPictures) "Stop" else "Read") {
                 settings.readsPictures = !settings.readsPictures

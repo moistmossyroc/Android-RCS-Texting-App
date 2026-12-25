@@ -335,6 +335,12 @@ Also: encrypted backup and restore, home computer sync.
 - **Emoji styles** (`Typefaces`): another emoji font as fallback behind the letters. Fonts in `assets/emoji`: Noto Emoji (OFL 1.1), Twemoji by Twitter/Mozilla (CC BY 4.0). The APK has to stay under 30 MiB to be sent in chat, so the code in it is compressed too.
 - Fixed: with frosted bars, messages showed through the reply strip below the list.
 
+## Home computer backup (0.38)
+
+The program for the PC and how both sides work together: `../pc/README.md`. Settings > Backup > Home Computer connects,
+backs up now and restores. `ComputerBackupJob` does it once a day while charging on Wi-Fi. The key (`home_computer`) is in
+`ONLY_HERE`, so it never gets into a backup. The user is told when the computer wasn't reached for three days.
+
 ## Source control
 Local git only, started at 0.32. `.gitignore` keeps `test.keystore`, `session.json`, databases and APKs out. Without that key no update installs over
 the app, so keep a second copy of it somewhere else.

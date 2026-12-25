@@ -438,6 +438,26 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
 
     fun copyTo(file: java.io.File) = writableDatabase.execSQL("VACUUM INTO '${file.path.replace("'", "''")}'")
 
+    /** A copy without the trash and without anything the user set to "Don't sync". Answers with the files that belong to it. */
+    fun copyToSync(file: java.io.File): Set<String> {
+        copyTo(file)
+        return SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { copy ->
+            copy.beginTransaction()
+            try {
+                copy.execSQL("DELETE FROM messages WHERE $IN_TRASH OR conversation_id IN ($SYNC_OFF_CHATS) OR id IN (SELECT id FROM sync_off_messages)")
+                copy.execSQL("DELETE FROM conversations WHERE id IN ($SYNC_OFF_CHATS)")
+                copy.execSQL("DELETE FROM trash")
+                copy.execSQL("DELETE FROM trash_parts")
+                copy.execSQL("UPDATE chat_options SET draft = '', custom_name = '' WHERE is_sync_off = 1") // the choice itself stays, for a restore
+                listOf("attachments", "file_texts").forEach { copy.execSQL("DELETE FROM $it WHERE message_id NOT IN (SELECT id FROM messages)") }
+                listOf("locked_messages", "sent_times", "reminders", "replies", "pins").forEach { copy.execSQL("DELETE FROM $it WHERE id NOT IN (SELECT id FROM messages)") }
+                copy.setTransactionSuccessful()
+            } finally { copy.endTransaction() }
+            copy.execSQL("VACUUM") // or the deleted text would still be in the file
+            copy.rawQuery("SELECT DISTINCT path FROM attachments WHERE path != ''", null).readAll { it.getString(0) }.toSet()
+        }
+    }
+
     /** Adds the messages of a backup that aren't here. [newNames] are files that had to be named differently. Files that
      *  didn't come along are loaded again where that is possible. */
     fun addFrom(backup: java.io.File, newNames: Map<String, String>, hasFile: (name: String) -> Boolean): Int = SQLiteDatabase.openDatabase(backup.path, null, SQLiteDatabase.OPEN_READONLY).use { old ->

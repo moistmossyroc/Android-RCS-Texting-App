@@ -1,0 +1,65 @@
+// MMR Messages for the home computer: keeps a copy of everything the phone has, as normal files.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"os"
+	"path/filepath"
+)
+
+const receivePort = 47820
+
+func main() {
+	home, _ := os.UserCacheDir()
+	// Not "MMR Messages": that folder belongs to an older program.
+	dataDir := flag.String("data", filepath.Join(home, "MMR Messages PC"), "where this program keeps its own settings")
+	isHidden := flag.Bool("background", false, "start without opening the window")
+	receiveAt := flag.String("listen", fmt.Sprintf(":%d", receivePort), "where the phone connects")
+	flag.Parse()
+	if err := run(*dataDir, *receiveAt, *isHidden); err != nil {
+		log.Print(err)
+		os.Exit(1)
+	}
+}
+
+func run(dataDir, receiveAt string, isHidden bool) error {
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return err
+	}
+	if address, isRunning := runningWindow(dataDir); isRunning {
+		if !isHidden {
+			openWindow(address)
+		}
+		return nil
+	}
+	logFile, err := os.Create(filepath.Join(dataDir, "log.txt"))
+	if err != nil {
+		return err
+	}
+	defer logFile.Close()
+	log.SetOutput(logFile) // never message text, names or numbers
+
+	config, err := loadConfig(dataDir)
+	if err != nil {
+		return fmt.Errorf("reading the settings: %w", err)
+	}
+	computer := newComputer(config, dataDir)
+	computer.showNewest()
+
+	windowListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	address, err := announceWindow(dataDir, windowListener.Addr().String())
+	if err != nil {
+		return err
+	}
+	go computer.receive(receiveAt)
+	if !isHidden {
+		go openWindow(address)
+	}
+	return serveWindow(computer, windowListener, address)
+}
