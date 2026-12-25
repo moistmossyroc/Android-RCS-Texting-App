@@ -260,6 +260,7 @@ class MessageAdapter(
         row.itemView.animate().cancel()
         row.body.animate().cancel()
         row.itemView.translationY = 0f
+        row.body.translationX = 0f
         row.body.scaleX = 1f
         row.body.scaleY = 1f
     }

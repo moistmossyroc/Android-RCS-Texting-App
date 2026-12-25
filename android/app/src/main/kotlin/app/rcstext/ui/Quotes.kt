@@ -40,12 +40,12 @@ class ReplyStrip(activity: Activity, palette: Palette) {
     }
 
     /** [sender] is the name of the person when the message came in. */
-    fun show(message: Message?, sender: String) {
+    fun show(message: Message?, sender: String, isLinked: Boolean = true) {
         target = message
         view.visibility = if (message == null) View.GONE else View.VISIBLE
-        if (message != null) text.text = quoteText(Quote(message.id, "Reply to " + if (message.isIncoming) sender else "yourself", message.previewText))
+        if (message != null) text.text = quoteText(Quote(message.id, "Reply to " + (if (message.isIncoming) sender else "yourself") + if (isLinked) "" else ", quoted in the text", message.previewText))
     }
 
-    /** Hands over the id for sending. */
-    fun take(): String = target?.id.orEmpty().also { show(null, "") }
+    /** Hands it over for sending. */
+    fun take(): Message? = target.also { show(null, "") }
 }

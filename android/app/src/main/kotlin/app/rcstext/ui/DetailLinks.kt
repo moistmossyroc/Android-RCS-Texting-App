@@ -96,12 +96,20 @@ fun Activity.showOwnNumberActions(name: String, number: String) = showActions(na
     BarAction(R.drawable.ic_share, "Share") { openSafely(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, readableNumber(number)), null)) },
 ))
 
+/** Only in this app: nobody else sees it, and the contact stays as it is. */
+fun Activity.renameChat(chat: Conversation, onDone: () -> Unit) = askText("Rename chat (empty for the original name)", chat.name) {
+    app.repository.rename(chat.id, it)
+    showToast(if (it.isEmpty()) "Back to the original name" else "Renamed")
+    onDone()
+}
+
 /** Behind holding the name at the top of a chat. */
 fun Activity.showChatActions(chat: Conversation, onChanged: () -> Unit) {
     val address = chat.addressKey.split(',').singleOrNull()?.takeIf { it.isNotEmpty() && !chat.isGroup }
     showActions(chat.name.ifEmpty { "Unknown" }, listOfNotNull(
         address?.takeIf { '@' !in it }?.let { BarAction(R.drawable.ic_call, "Call") { openSafely(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", it, null))) } },
         address?.let { copyAction(it) },
+        BarAction(R.drawable.ic_new, "Rename") { renameChat(chat, onChanged) },
         BarAction(R.drawable.ic_copy, "Copy name") { copyText(chat.name); showToast("Copied") },
         address?.let { contactAction(it) },
         BarAction(R.drawable.ic_pin, if (chat.isPinned) "Unpin" else "Pin") { app.repository.setPinned(listOf(chat.id), !chat.isPinned); onChanged() },

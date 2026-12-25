@@ -66,7 +66,7 @@ class MessageNotifier(private val context: Context) {
         recentTexts.values.removeAll { now - it > DUPLICATE_WINDOW_MS }
         if (message.previewText.trim() in recentTexts) return
         EventLog.add("NOTE: Google Messages posted no notification for that message")
-        show(title, message.senderName.ifEmpty { title }, message.previewText, message.sentAt, conversation)
+        show(title, message.senderName.takeIf { it.isNotEmpty() && conversation?.isGroup != false } ?: title, message.previewText, message.sentAt, conversation)
     }
 
     @Synchronized fun wasTextShown(text: String): Boolean = text.trim() in recentTexts
@@ -77,7 +77,7 @@ class MessageNotifier(private val context: Context) {
         if (!rememberKey(message.id)) return false
         recentTexts[message.previewText.trim()] = SystemClock.elapsedRealtime() // it can come again under another id
         val title = chat?.name.orEmpty().ifEmpty { message.senderName }
-        show(title, message.senderName.ifEmpty { title }, message.previewText, message.sentAt, chat?.takeIf { !it.isImported || context.app.repository.canUsePhone })
+        show(title, message.senderName.takeIf { it.isNotEmpty() && chat?.isGroup != false } ?: title, message.previewText, message.sentAt, chat?.takeIf { !it.isImported || context.app.repository.canUsePhone })
         return true
     }
 

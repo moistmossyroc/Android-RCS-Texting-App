@@ -1,5 +1,6 @@
 package app.rcstext.utils
 
+import app.rcstext.model.Attachment
 import app.rcstext.model.DeliveryStatus
 import app.rcstext.model.Message
 import kotlin.math.abs
@@ -63,3 +64,6 @@ fun findPlaceholder(message: Message, placeholders: List<Message>): Message? {
             own.text.trim() == message.text.trim() && own.attachments.isEmpty() == message.attachments.isEmpty()
     }.minByOrNull { abs(message.sentAt - it.sentAt) }
 }
+
+/** Google makes two RCS messages out of a photo with a caption. This is the one with the caption. [ownFiles] were sent with it. */
+fun Message.isCaptionOf(ownFiles: List<Attachment>): Boolean = isRcs && !isImported && !isUnsent && text.isNotBlank() && attachments.isEmpty() && ownFiles.isNotEmpty()

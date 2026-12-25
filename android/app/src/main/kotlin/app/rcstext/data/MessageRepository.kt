@@ -24,6 +24,8 @@ import app.rcstext.model.SyncProgress
 import app.rcstext.notify.DeliveryCheckReceiver
 import app.rcstext.notify.MessageNotifier
 import app.rcstext.notify.ReminderReceiver
+import app.rcstext.utils.showSamePicture
+import app.rcstext.utils.withQuote
 import app.rcstext.utils.FileCopies
 import app.rcstext.utils.findCopies
 import app.rcstext.notify.ScheduledSendReceiver
@@ -285,6 +287,7 @@ class MessageRepository(private val context: Context, private val notifier: Mess
         store.simIdFor = { googleId -> sims.findGoogle(googleId)?.id ?: 0 }
         worker.execute(::removeOldDoubles)
         worker.execute(::joinSplitChats)
+        worker.execute(::joinSplitPhotos)
         worker.execute { EventLog.catching("checking forgotten sends") { store.failForgottenByPhone(System.currentTimeMillis() - FORGOTTEN_MS) } }
         worker.execute { EventLog.catching("removing doubles") { store.removeDoublePlaceholders().let { if (it > 0) EventLog.add("messages shown twice, fixed: $it") } } }
         worker.execute { if (syncProgress.contains(LAST_SYNCED) || syncProgress.contains(ALL_CHATS_LOADED)) health.wasWorking() }
@@ -302,6 +305,18 @@ class MessageRepository(private val context: Context, private val notifier: Mess
         EventLog.catching("removing old doubles") {
             EventLog.add("old doubles removed: ${store.removeAllImportedDuplicates()}")
             syncProgress.edit().putBoolean(SPACES_CHECKED, true).apply()
+        }
+    }
+
+    /** Once: until 0.35 a sent RCS photo with a caption was shown twice, large on the caption and as Google's small copy. */
+    private fun joinSplitPhotos() {
+        if (syncProgress.getBoolean(PHOTOS_CHECKED, false)) return
+        EventLog.catching("joining split photos") {
+            val pairs = store.splitPhotos()
+            val same = pairs.filter { (own, copy) -> showSamePicture(File(mediaFolder(context), own.path), File(mediaFolder(context), copy.path)) }
+            same.forEach { (own, copy) -> store.joinSplitPhoto(own, copy); deleteFiles(listOf(copy.path)) }
+            EventLog.add("sent photos shown twice: ${pairs.size} looked at, ${same.size} were the same and are joined")
+            syncProgress.edit().putBoolean(PHOTOS_CHECKED, true).apply()
         }
     }
 
@@ -446,7 +461,7 @@ class MessageRepository(private val context: Context, private val notifier: Mess
     fun sendCopyAsSms(messageId: String) = worker.execute {
         val original = store.message(messageId)?.takeIf { it.isUndeliveredRcs && copiedAsSms.add(it.id) } ?: return@execute
         val id = Message.UNSENT_PREFIX + UUID.randomUUID().toString().replace("-", "").take(12)
-        val copy = original.copy(
+        val copy = quoted(original).copy(
             id = id, localId = "", isRcs = false, sentAt = System.currentTimeMillis(), status = DeliveryStatus.QUEUED, reactions = emptyList(),
             attachments = original.attachments.filter { it.path.isNotEmpty() }.take(1).map { it.copy(messageId = id, position = 0) },
         )
@@ -878,8 +893,11 @@ class MessageRepository(private val context: Context, private val notifier: Mess
 
     /** The user decided not to wait for RCS. Never for a message that may already be on its way. */
     fun sendAsSms(messageId: String) = worker.execute {
-        store.message(messageId)?.takeIf { it.canGoByPhone }?.let { sendByPhone(renew(it)) }
+        store.message(messageId)?.takeIf { it.canGoByPhone }?.let { sendByPhone(renew(quoted(it))) }
     }
+
+    /** An answer that was meant for RCS says in its text what it answers. */
+    private fun quoted(message: Message): Message = store.message(store.replyTo(message.id))?.let { message.copy(text = withQuote(it.previewText, message.text)) } ?: message
 
     private fun sendByPhone(message: Message) {
         val chat = store.conversation(message.conversationId) ?: return
@@ -1162,7 +1180,8 @@ class MessageRepository(private val context: Context, private val notifier: Mess
             // Google's notification normally arrives first. Only step in if it never does.
             worker.schedule({
                 if (openConversationId != message.conversationId) {
-                    notifier.showFromBridge(event.conversationName.ifEmpty { message.senderName }, message, store.conversation(message.conversationId))
+                    val chat = store.conversation(message.conversationId)
+                    notifier.showFromBridge(chat?.name.orEmpty().ifEmpty { event.conversationName }.ifEmpty { message.senderName }, message, chat)
                 }
             }, NOTIFICATION_GRACE_MS, TimeUnit.MILLISECONDS)
         }
@@ -1221,6 +1240,7 @@ class MessageRepository(private val context: Context, private val notifier: Mess
     private companion object {
         val NOT_CONNECTED = setOf(ConnectionState.IDLE, ConnectionState.UNPAIRED, ConnectionState.ERROR)
         const val NEW_PICTURES = 40
+        const val PHOTOS_CHECKED = "split_photos_checked"
         const val SPACES_CHECKED = "spaces_checked"
         const val LAST_CHECK = "last_check_at"
         const val CHECK_FOUND = "last_check_found"

@@ -58,6 +58,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
 import app.rcstext.utils.startOfDay
+import app.rcstext.utils.textPercent
+import app.rcstext.utils.withQuote
 
 class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, ShowsChat {
     override val shownChatId: String? get() = conversationId
@@ -170,9 +172,11 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
         this.adapter = this@ThreadActivity.adapter
         addItemDecoration(SelectionMarks(context, palette, selected, { this@ThreadActivity.adapter.partViews(it) }))
         TimePull(context, palette, this@ThreadActivity.adapter) { selected.isEmpty() }.attachTo(this)
+        ReplyPull(context, palette, this@ThreadActivity.adapter, { selected.isEmpty() && canReplyTo(it) }, ::startReply).attachTo(this)
         addOnItemTouchListener(PinchToResize(context, { this@ThreadActivity.adapter.textSize }, {
             this@ThreadActivity.adapter.textSize = it
             input.textSize = it.toFloat()
+            scrollHelp.showZoom(textPercent(it))
         }, ::keepTextSize))
         addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
@@ -466,6 +470,7 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
     private fun useSendWay(way: SendWay) {
         app.settings.setSendWay(conversationId, way)
         wantedWay = null
+        replyStrip.target?.let(::showReply)
         showType()
     }
 
@@ -503,10 +508,13 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
         if (!canSend || text.isEmpty() && strip.isEmpty) return
         if (strip.isStillCopying) return showToast("Still adding a file, try again in a moment")
         val signature = if (isNotes) "" else app.settings.signatureFor(conversationId)
-        val fullText = if (text.isEmpty() || signature.isEmpty()) text else "$text\n$signature"
+        val answered = replyStrip.take()
+        val isLinked = answered != null && linksReply(answered)
+        val answer = if (answered == null || isLinked) text else withQuote(answered.previewText, text)
+        val fullText = if (answer.isEmpty() || signature.isEmpty()) answer else "$answer\n$signature"
         val delayed = app.settings.sendDelayFor(conversationId).takeIf { it > 0 }?.let { System.currentTimeMillis() + it * 1000L } ?: 0
         input.text.clear()
-        app.repository.send(conversationId, fullText, strip.take(), if (sendAt > 0) sendAt else delayed, simId, replyToId = replyStrip.take())
+        app.repository.send(conversationId, fullText, strip.take(), if (sendAt > 0) sendAt else delayed, simId, replyToId = answered?.id?.takeIf { isLinked }.orEmpty())
         photoPanel.close()
         if (app.settings.closeKeyboardAfterSending) hideKeyboard()
     }
@@ -732,10 +740,13 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
         popup.show(bubble, list, message.isIncoming, message.reactions.firstOrNull { it.isMine }?.emoji, onReact, choices)
     }
 
-    /** Only RCS knows which message another one answers. */
-    private fun canReplyTo(message: Message) = canReactTo(message) && message.takesRealReactions && chat?.isRcs == true && !app.settings.sendWay(conversationId).isByPhone
+    private fun canReplyTo(message: Message) = canReactTo(message)
 
-    private fun startReply(message: Message) { replyStrip.show(message, message.senderName.ifEmpty { chat?.name.orEmpty() }); showKeyboard() }
+    /** Only RCS knows which message another one answers. Anything else quotes it in the text. */
+    private fun linksReply(message: Message) = message.takesRealReactions && chat?.isRcs == true && !app.settings.sendWay(conversationId).isByPhone
+
+    private fun startReply(message: Message) { showReply(message); showKeyboard() }
+    private fun showReply(message: Message) = replyStrip.show(message, if (chat?.isGroup == true) message.senderName else chat?.name.orEmpty(), linksReply(message))
 
     override fun onQuote(quote: Quote) { jumpTo = quote.messageId; onDataChanged() }
 

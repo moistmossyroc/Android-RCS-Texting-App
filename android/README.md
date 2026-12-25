@@ -308,6 +308,12 @@ Also: encrypted backup and restore, home computer sync.
 - **`countArrivals`** decides which messages slide in. A sent message changes its id twice, and must not slide in again.
 - **`Thumbnails`** keeps its cache by size. Without that, the small copy from a list showed up blurry in the chat.
 
+## Pull to reply, a notch for the text size, renaming, split photos (0.35.1)
+- **`ReplyPull`** (`ui/ReplyPull.kt`): a received message pulled to the right starts an answer. `ThreadActivity.linksReply` decides what kind: RCS gets a real reply, anything else gets the quote written into the text (`utils/QuotedReply.kt`). An RCS reply that ends up going out as SMS gets the quote too.
+- **`utils/TextZoom.kt`**: pinching holds on to 100 % for about two steps. `ScrollHelp.showZoom` shows the percentage.
+- **Split photos**: Google turns an RCS photo with a caption into two messages, and our own id can come back on both. `isCaptionOf` keeps the photo for the message that is really the photo. `joinSplitPhotos` fixed older ones once, and only where both pictures look the same (`utils/SamePicture.kt`).
+- **`renameChat`** (`ui/DetailLinks.kt`) for every chat. Queries that show a chat's name use `CHAT_NAME`, so search and alerts follow. Google's alerts are still matched by the original name.
+
 ## Source control
 Local git only, started at 0.32. `.gitignore` keeps `test.keystore`, `session.json`, databases and APKs out. Without that key no update installs over
 the app, so keep a second copy of it somewhere else.

@@ -65,8 +65,9 @@ class GoogleMessagesListener : NotificationListenerService() {
         }) { (conversation, isSpam, isPrivate) ->
             if (isSpam) EventLog.add("spam, no alert")
             else if (conversation == null || (conversation.id != repository.openConversationId && !conversation.isSilent)) {
+                val title = conversation?.name.orEmpty().ifEmpty { incoming.title } // maybe the user's own name for it
                 app.notifier.show(
-                    incoming.title, incoming.sender.ifEmpty { incoming.title }, incoming.text, incoming.sentAt, conversation, isPrivate,
+                    title, incoming.sender.takeIf { it.isNotEmpty() && it != incoming.title } ?: title, incoming.text, incoming.sentAt, conversation, isPrivate,
                 )
             }
             if (app.settings.hideGoogleNotifications || isSpam || isPrivate) cancelNotification(posted.key)

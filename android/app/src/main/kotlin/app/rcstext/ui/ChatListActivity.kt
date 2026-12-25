@@ -302,6 +302,7 @@ class ChatListActivity : Activity(), MessageRepository.Listener, SwipeTarget {
                     val lock = !chats.all { it.isPrivate }
                     val isSpam = chats.all { it.isSpam }
                     val more = listOfNotNull(
+                        chats.singleOrNull()?.let { chat -> BarAction(R.drawable.ic_new, "Rename") { renameChat(chat) { select(emptyList()) } } },
                         BarAction(R.drawable.ic_folder, "Folders") { chooseFolders(chats) { select(emptyList()) } },
                         if (chats.any { it.needsReply }) action(R.drawable.ic_done, "No reply needed", "Taken off Needs reply", repository::setNoReplyNeeded) else null,
                         BarAction(R.drawable.ic_lock, if (lock) "Lock" else "Remove the lock") { changeLock(chats.map { it.id }, lock) { select(emptyList()) } },

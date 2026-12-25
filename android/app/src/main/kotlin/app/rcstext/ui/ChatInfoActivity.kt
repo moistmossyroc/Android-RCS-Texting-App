@@ -58,6 +58,7 @@ class ChatInfoActivity : Activity(), ShowsChat {
         page.add(nameRow)
         val button = mainButton(chat, palette)?.also(page::addOnEdge)
         page.section("General", hasLine = false)
+        page.row("Rename", summary = "Only in this app. The contact stays as it is.") { rename(chat) }
         page.row("Customize this chat") { startActivity(ChatSettingsActivity.intent(this, chat.id)) }
         if (!chat.isNotes) page.color(themeColorName(chat), palette.accent) { app.settings.setChatColor(chat, it) }
         page.row("Search in this chat") { startActivity(SearchActivity.intent(this, chat.id, chat.name)) }
@@ -126,7 +127,7 @@ class ChatInfoActivity : Activity(), ShowsChat {
         return button.apply { background = ovalShape(palette.highlight) }
     }
 
-    private fun rename(chat: Conversation) = askText("Group name (empty for the original)", chat.name) { app.repository.rename(chat.id, it); reload() }
+    private fun rename(chat: Conversation) = renameChat(chat, ::reload)
 
     /** [groupColor] is what this person's messages look like without a color of their own. Null leaves the color out. */
     private fun personRow(person: GroupMember, palette: Palette, groupColor: Int?): View = row().apply {

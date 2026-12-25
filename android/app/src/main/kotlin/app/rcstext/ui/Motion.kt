@@ -2,12 +2,18 @@ package app.rcstext.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.ViewTreeObserver
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import androidx.recyclerview.widget.RecyclerView
+import app.rcstext.utils.LARGEST_TEXT_SP
+import app.rcstext.utils.NORMAL_TEXT_SP
+import app.rcstext.utils.SMALLEST_TEXT_SP
+import app.rcstext.utils.fingersFor
+import app.rcstext.utils.textSizeFor
 
 private const val SLIDE_MS = 240L
 
@@ -37,20 +43,24 @@ fun RecyclerView.slideInNewest(count: Int, rows: MessageAdapter) {
     })
 }
 
-/** Two fingers on a chat change the size of its text. [onDone] once they are lifted. */
+/** Two fingers on a chat change the size of its text, with a notch at the normal size. [onDone] once they are lifted. */
 class PinchToResize(context: Context, private val size: () -> Int, private val onSize: (Int) -> Unit, private val onDone: () -> Unit) : RecyclerView.SimpleOnItemTouchListener() {
-    private var exact = 0f
+    private var fingers = 0f
+    private var list: RecyclerView? = null
     private val pinch = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-        override fun onScaleBegin(detector: ScaleGestureDetector): Boolean { exact = size().toFloat(); return true }
+        override fun onScaleBegin(detector: ScaleGestureDetector): Boolean { fingers = fingersFor(size()); return true }
         override fun onScale(detector: ScaleGestureDetector): Boolean {
-            exact = (exact * detector.scaleFactor).coerceIn(SMALLEST, LARGEST)
-            val wanted = Math.round(exact)
-            if (wanted != size()) onSize(wanted)
+            fingers = (fingers * detector.scaleFactor).coerceIn(fingersFor(SMALLEST_TEXT_SP), fingersFor(LARGEST_TEXT_SP))
+            val wanted = textSizeFor(fingers)
+            if (wanted == size()) return true
+            onSize(wanted)
+            if (wanted == NORMAL_TEXT_SP) list?.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
             return true
         }
     }).apply { isQuickScaleEnabled = false }
 
     override fun onInterceptTouchEvent(list: RecyclerView, event: MotionEvent): Boolean {
+        this.list = list
         pinch.onTouchEvent(event)
         return event.pointerCount > 1
     }
@@ -60,6 +70,4 @@ class PinchToResize(context: Context, private val size: () -> Int, private val o
         pinch.onTouchEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) onDone()
     }
-
-    private companion object { const val SMALLEST = 10f; const val LARGEST = 32f }
 }

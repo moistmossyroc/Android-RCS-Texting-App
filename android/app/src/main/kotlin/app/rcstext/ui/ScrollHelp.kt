@@ -26,6 +26,24 @@ class ScrollHelp(activity: Activity, palette: Palette, private val list: Recycle
             setOnClickListener { onDate() }
         }
     }
+    private val zoom: TextView = with(activity) {
+        label("", 20, palette.text).apply {
+            background = roundedShape(palette.surface, dp(18).toFloat()).apply { setStroke(dp(1), 0x66808080) }
+            setPadding(dp(18), dp(8), dp(18), dp(9))
+            elevation = dp(4).toFloat()
+            visibility = View.GONE
+        }
+    }
+    private val hideZoom = Runnable { fade(zoom, false) }
+
+    /** While the text size is being changed. */
+    fun showZoom(percent: Int) {
+        zoom.text = "$percent%"
+        fade(zoom, true)
+        list.removeCallbacks(hideZoom)
+        list.postDelayed(hideZoom, ZOOM_STAYS_MS)
+    }
+
     private val badge: TextView = with(activity) {
         label("", 11, readableTextColor(palette.highlight)).apply {
             gravity = Gravity.CENTER
@@ -49,6 +67,7 @@ class ScrollHelp(activity: Activity, palette: Palette, private val list: Recycle
         FrameLayout(this).apply {
             addView(list)
             addView(date, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8) })
+            addView(zoom, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
             addView(down, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(6), dp(8)) })
         }
     }
@@ -101,5 +120,5 @@ class ScrollHelp(activity: Activity, palette: Palette, private val list: Recycle
         view.animate().alpha(if (isShown) 1f else 0f).setDuration(140).withEndAction { if (view.tag == false) view.visibility = View.GONE }.start()
     }
 
-    private companion object { const val DATE_STAYS_MS = 1200L; const val FAR_BELOW = 6; const val SCROLLABLE = 25 }
+    private companion object { const val DATE_STAYS_MS = 1200L; const val ZOOM_STAYS_MS = 700L; const val FAR_BELOW = 6; const val SCROLLABLE = 25 }
 }

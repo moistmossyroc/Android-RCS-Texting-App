@@ -15,6 +15,7 @@ import app.rcstext.model.Message
 import app.rcstext.model.MessagePart
 import app.rcstext.model.keepParts
 import app.rcstext.model.MessageTrace
+import app.rcstext.utils.isCaptionOf
 import app.rcstext.model.Reaction
 import app.rcstext.model.PinnedMessage
 import app.rcstext.model.Quote
@@ -366,23 +367,25 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
     fun removeDoublePlaceholders(): Int {
         var removed = 0
         inTransaction { db ->
-            db.rawQuery("SELECT DISTINCT conversation_id FROM messages WHERE id LIKE 'tmp_%'", null).readAll { it.getString(0) }.forEach { chat ->
-                val used = HashSet<String>()
-                placeholders(db, chat).forEach { own ->
-                    val real = db.rawQuery(
-                        "SELECT * FROM messages WHERE conversation_id = ? AND is_incoming = 0 AND id NOT LIKE 'tmp_%' AND sent_at BETWEEN ? AND ? ORDER BY ABS(sent_at - ?)",
-                        arrayOf(chat, "${own.sentAt - TWIN_BEFORE_MS}", "${own.sentAt + TWIN_AFTER_MS}", "${own.sentAt}"),
-                    ).readAll { it.toMessage() }.map { it.copy(attachments = attachments(db, it.id)) }.firstOrNull { findPlaceholder(it, listOf(own)) != null && it.id !in used }
-                    if (real != null) {
-                        used += real.id
-                        moveAttachments(db, from = own.id, to = real.id)
-                        deleteRows(db, own.id)
-                        removed++
-                    }
-                }
-            }
+            removed = db.rawQuery("SELECT DISTINCT conversation_id FROM messages WHERE id LIKE 'tmp_%'", null).readAll { it.getString(0) }.sumOf { removeDoublePlaceholders(db, it) }
         }
         return removed
+    }
+
+    private fun removeDoublePlaceholders(db: SQLiteDatabase, chat: String): Int {
+        val used = HashSet<String>()
+        placeholders(db, chat).forEach { own ->
+            val real = db.rawQuery(
+                "SELECT * FROM messages WHERE conversation_id = ? AND is_incoming = 0 AND id NOT LIKE 'tmp_%' AND NOT $HAS_ORIGINAL AND sent_at BETWEEN ? AND ? ORDER BY ABS(sent_at - ?)",
+                arrayOf(chat, "${own.sentAt - TWIN_BEFORE_MS}", "${own.sentAt + TWIN_AFTER_MS}", "${own.sentAt}"),
+            ).readAll { it.toMessage() }.map { it.copy(attachments = attachments(db, it.id)) }.firstOrNull { findPlaceholder(it, listOf(own)) != null && it.id !in used }
+            if (real != null) {
+                used += real.id
+                moveAttachments(db, from = own.id, to = real.id)
+                deleteRows(db, own.id)
+            }
+        }
+        return used.size
     }
 
     /** The phone never said how these went, for example because it was restarted. Returns how many. */
@@ -536,7 +539,16 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
             // Ours is still there to try again, the phone's note that it failed isn't needed.
             if (message.isImported && message.localId.isNotEmpty() && message.status == DeliveryStatus.NOT_SENT) return@forEach
             val storedSim = simOf(db, message.id).takeIf { it != 0 } ?: simOf(db, message.localId)
-            if (message.localId.isNotEmpty() && message.localId != message.id) {
+            if (message.localId.isNotEmpty() && message.isCaptionOf(attachments(db, message.localId))) {
+                // The placeholder stays for the photo, which Google sends as a message of its own.
+                db.execSQL("UPDATE messages SET text = '' WHERE id = ?", arrayOf(message.localId))
+                moveNotes(db, from = message.localId, to = message.id)
+                photoOfCaption(db, message)?.let { photo -> // it came first
+                    db.delete("attachments", "message_id = ?", arrayOf(photo))
+                    moveAttachments(db, from = message.localId, to = photo)
+                    deleteRows(db, message.localId)
+                }
+            } else if (message.localId.isNotEmpty() && message.localId != message.id) {
                 // The file we sent is already here, so it moves along instead of being downloaded.
                 db.execSQL("UPDATE OR IGNORE attachments SET message_id = ? WHERE message_id = ?", arrayOf(message.id, message.localId))
                 db.execSQL("UPDATE OR IGNORE deleted_messages SET id = ? WHERE id = ?", arrayOf(DELETED_TEXT + message.id, DELETED_TEXT + message.localId))
@@ -552,6 +564,36 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
             saveAttachments(db, message)
             if (message.replyToId.isNotEmpty()) db.execSQL("INSERT OR REPLACE INTO replies VALUES(?, ?)", arrayOf(message.id, message.replyToId))
         }
+    }
+
+    /** Google's message for the photo that [caption] was sent with, unless that one has its original already. */
+    private fun photoOfCaption(db: SQLiteDatabase, caption: Message): String? = db.rawQuery(
+        "SELECT id FROM messages WHERE conversation_id = ? AND is_incoming = 0 AND is_rcs = 1 AND text = '' AND id NOT LIKE 'tmp_%' AND sent_at BETWEEN ? AND ? " +
+            "AND EXISTS (SELECT 1 FROM attachments WHERE message_id = messages.id) AND NOT $HAS_ORIGINAL ORDER BY ABS(sent_at - ?)",
+        arrayOf(caption.conversationId, "${caption.sentAt - 3000}", "${caption.sentAt + 3000}", "${caption.sentAt}"),
+    ).readAll { it.getString(0) }.firstOrNull()
+
+    /** Sent photos that may be here twice: on the caption, and in the message right next to it that Google made for the photo. */
+    fun splitPhotos(): List<Pair<Attachment, Attachment>> = readableDatabase.rawQuery(
+        "SELECT own.message_id, copy.message_id FROM attachments AS own JOIN messages AS caption ON caption.id = own.message_id " +
+            "JOIN messages AS photo ON photo.conversation_id = caption.conversation_id AND photo.id != caption.id AND photo.sent_at BETWEEN caption.sent_at - 5000 AND caption.sent_at + 5000 " +
+            "JOIN attachments AS copy ON copy.message_id = photo.id " +
+            "WHERE (own.path LIKE 'sent-%' OR own.path LIKE 'tmp_%-small.jpg') AND own.mime LIKE 'image/%' AND caption.is_incoming = 0 AND caption.text != '' AND caption.is_rcs = 1 " +
+            "AND caption.conversation_id NOT LIKE 'trash:%' AND photo.is_incoming = 0 AND photo.text = '' AND photo.id NOT LIKE 'tmp_%' " +
+            "AND copy.mime LIKE 'image/%' AND copy.path != '' AND copy.path NOT LIKE 'sent-%'", null,
+    ).readAll { it.getString(0) to it.getString(1) }.mapNotNull { (caption, photo) ->
+        val own = attachments(readableDatabase, caption).singleOrNull() ?: return@mapNotNull null
+        attachments(readableDatabase, photo).singleOrNull()?.let { own to it }
+    }.distinctBy { it.first.messageId }
+
+    /** The photo's own message gets the good file, and the caption is only text. */
+    fun joinSplitPhoto(own: Attachment, copy: Attachment) = inTransaction { db ->
+        db.execSQL(
+            "UPDATE attachments SET path = ?, mime = ?, name = ?, size = ?, source = ? WHERE message_id = ? AND position = ?",
+            arrayOf<Any>(own.path, own.mimeType, own.name, own.size, if (copy.isFromGoogle) own.source else copy.source, copy.messageId, copy.position), // the phone's source keeps it from being imported again
+        )
+        db.execSQL("DELETE FROM attachments WHERE message_id = ? AND position = ?", arrayOf<Any>(own.messageId, own.position))
+        db.execSQL("DELETE FROM file_texts WHERE message_id = ? AND position = ?", arrayOf<Any>(own.messageId, own.position))
     }
 
     /** The message that [messageId] answers, or an empty text. */
@@ -1095,7 +1137,7 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
         val pattern = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         val search = LooseSearch(text)
         return readableDatabase.rawQuery(
-            "SELECT messages.*, name FROM messages JOIN conversations ON conversations.id = conversation_id " +
+            "SELECT messages.*, $CHAT_NAME FROM messages JOIN conversations ON conversations.id = conversation_id " +
                 "WHERE text LIKE ? ESCAPE '\\' AND $where ORDER BY sent_at DESC LIMIT $limit", (listOf(pattern) + values).toTypedArray(),
         ).readAll { row -> row.toMessage().let { SearchHit(it, row.getString(11), search.match(it.text) ?: SearchMatch(0, emptyList())) } }
     }
@@ -1110,7 +1152,7 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
     fun newestFor(filter: SearchFilter, limit: Int): List<SearchHit> {
         val (where, values) = searchable(filter)
         return readableDatabase.rawQuery(
-            "SELECT messages.*, name FROM messages JOIN conversations ON conversations.id = conversation_id WHERE $where ORDER BY sent_at DESC LIMIT $limit", values.toTypedArray(),
+            "SELECT messages.*, $CHAT_NAME FROM messages JOIN conversations ON conversations.id = conversation_id WHERE $where ORDER BY sent_at DESC LIMIT $limit", values.toTypedArray(),
         ).readAll { SearchHit(it.toMessage(), it.getString(11), SearchMatch(0, emptyList())) }
     }
 
@@ -1130,7 +1172,7 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
         val search = LooseSearch(text)
         val (where, values) = searchable(filter)
         return readableDatabase.rawQuery(
-            "SELECT messages.*, conversations.name, file_texts.text, file_texts.position FROM file_texts JOIN messages ON messages.id = file_texts.message_id " +
+            "SELECT messages.*, $CHAT_NAME, file_texts.text, file_texts.position FROM file_texts JOIN messages ON messages.id = file_texts.message_id " +
                 "JOIN conversations ON conversations.id = conversation_id WHERE file_texts.text != '' AND $where", values.toTypedArray(),
         ).use { row ->
             buildList {
@@ -1175,7 +1217,7 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
         val found = best.sortedWith(order.reversed())
         if (found.isEmpty()) return emptyList()
         val messages = readableDatabase.rawQuery(
-            "SELECT messages.*, name FROM messages JOIN conversations ON conversations.id = conversation_id " +
+            "SELECT messages.*, $CHAT_NAME FROM messages JOIN conversations ON conversations.id = conversation_id " +
                 "WHERE messages.id IN (${found.joinToString(",") { "?" }})", found.map { it.id }.toTypedArray(),
         ).readAll { it.toMessage() to it.getString(11) }.associateBy { it.first.id }
         return found.mapNotNull { hit -> messages[hit.id]?.let { (message, name) -> SearchHit(message, name, hit.match) } }
@@ -1309,7 +1351,7 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
 
     /** All photos and videos of the chat that [messageId] is in, oldest first. */
     fun picturesAround(messageId: String): List<SavedFile> = readableDatabase.rawQuery(
-        "SELECT attachments.*, messages.conversation_id AS chat_id, sent_at, conversations.name AS chat_name FROM attachments JOIN messages ON messages.id = message_id " +
+        "SELECT attachments.*, messages.conversation_id AS chat_id, sent_at, $CHAT_NAME AS chat_name FROM attachments JOIN messages ON messages.id = message_id " +
             "JOIN conversations ON conversations.id = messages.conversation_id WHERE messages.conversation_id = (SELECT conversation_id FROM messages WHERE id = ?) " +
             "AND (mime LIKE 'image/%' OR mime LIKE 'video/%') ORDER BY sent_at, position", arrayOf(messageId),
     ).readAll(::toSavedFile).filter { isShown(it.attachment) }
@@ -1329,14 +1371,14 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
             SavedKind.OTHER -> "mime NOT LIKE 'image/%' AND mime NOT LIKE 'video/%'"
         }
         return readableDatabase.rawQuery(
-            "SELECT attachments.*, messages.conversation_id AS chat_id, sent_at, conversations.name AS chat_name FROM attachments JOIN messages ON messages.id = message_id " +
+            "SELECT attachments.*, messages.conversation_id AS chat_id, sent_at, $CHAT_NAME AS chat_name FROM attachments JOIN messages ON messages.id = message_id " +
                 "JOIN conversations ON conversations.id = messages.conversation_id WHERE path != '' AND $isWanted AND messages.conversation_id NOT IN ($PRIVATE_CHATS) ORDER BY sent_at DESC, position", null,
         ).readAll(::toSavedFile)
     }
 
     /** Photos, videos and files of at least [size] bytes, the largest first. Without locked chats and messages. */
     fun largeFiles(size: Long): List<SavedFile> = readableDatabase.rawQuery(
-        "SELECT attachments.*, messages.conversation_id AS chat_id, sent_at, conversations.name AS chat_name FROM attachments JOIN messages ON messages.id = message_id " +
+        "SELECT attachments.*, messages.conversation_id AS chat_id, sent_at, $CHAT_NAME AS chat_name FROM attachments JOIN messages ON messages.id = message_id " +
             "JOIN conversations ON conversations.id = messages.conversation_id WHERE path != '' AND size >= $size AND messages.id NOT LIKE 'tmp_%' " +
             "AND messages.id NOT IN (SELECT id FROM locked_messages) AND messages.conversation_id NOT IN ($PRIVATE_CHATS) ORDER BY size DESC, sent_at DESC", null,
     ).readAll(::toSavedFile).filter { isShown(it.attachment) }
@@ -1493,6 +1535,10 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
         const val SYNC_OFF_CHATS = "SELECT conversation_id FROM chat_options WHERE is_sync_off = 1"
 
         /** Chats with the user's options, and whether anything is still missing. Files Google doesn't have don't count. */
+        /** Its file is the one that was picked here, so no other can belong to it. */
+        const val HAS_ORIGINAL = "EXISTS (SELECT 1 FROM attachments WHERE message_id = messages.id AND (path LIKE 'sent-%' OR path LIKE 'tmp_%-small.jpg'))"
+        /** With the user's own name for it. */
+        const val CHAT_NAME = "COALESCE((SELECT NULLIF(custom_name, '') FROM chat_options WHERE chat_options.conversation_id = conversations.id), conversations.name)"
         const val CHATS = "SELECT chat.*, COALESCE(is_pinned, 0), COALESCE(is_muted, 0), COALESCE(is_sync_off, 0), " +
             "((chat.id NOT LIKE 'local:%' AND COALESCE(is_done, 0) = 0) OR COALESCE(missed_since, 0) > 0 OR chat.id IN " +
             "(SELECT messages.conversation_id FROM attachments JOIN messages ON messages.id = message_id " +

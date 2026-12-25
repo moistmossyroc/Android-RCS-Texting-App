@@ -44,7 +44,7 @@ class ChatSettingsActivity : Activity(), ShowsChat {
         }
         if (wallpaper > 0) page.choice("Shade", WallpaperShade.entries, settings.chatWallpaperShade(id), { it.label }, "Keeps text readable.") { settings.setChatWallpaperShade(id, it) }
         page.row("Chat Name", summary = chat.name) {
-            askText("Name for this chat (empty for the original)", chat.name) { app.repository.rename(id, it); recreate() }
+            renameChat(chat, ::recreate)
         }
         page.section("Notifications")
         val urgentHint = if (settings.isUrgent(id) && !app.notifier.canPassDoNotDisturb) "Rings when the phone is silent, but not yet during Do Not Disturb. Turn that on below."
