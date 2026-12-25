@@ -16,6 +16,7 @@ import app.rcstext.model.MessagePart
 import app.rcstext.model.keepParts
 import app.rcstext.model.MessageTrace
 import app.rcstext.model.Reaction
+import app.rcstext.model.Quote
 import app.rcstext.model.Reminder
 import app.rcstext.model.TrashEntry
 import app.rcstext.model.SearchFilter
@@ -111,6 +112,7 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
         db.execSQL("CREATE TABLE IF NOT EXISTS chat_extras(conversation_id TEXT PRIMARY KEY, is_private INTEGER NOT NULL DEFAULT 0, spam_choice INTEGER NOT NULL DEFAULT 0, answered_at INTEGER NOT NULL DEFAULT 0)")
         // The words in pictures and voice memos. A picture without any has an empty text, so it isn't read again.
         db.execSQL("CREATE TABLE IF NOT EXISTS file_texts(message_id TEXT NOT NULL, position INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY(message_id, position))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS replies(id TEXT PRIMARY KEY, reply_to TEXT NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS chat_folders(conversation_id TEXT NOT NULL, folder TEXT NOT NULL, PRIMARY KEY(conversation_id, folder))")
         // A text or file that was deleted out of a message lies in the trash as a message of its own.
         db.execSQL("CREATE TABLE IF NOT EXISTS trash_parts(id TEXT PRIMARY KEY, message_id TEXT NOT NULL, position INTEGER NOT NULL)")
@@ -268,7 +270,7 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
 
     /** What this app keeps about a message, when the same message goes on under another id. */
     private fun moveNotes(db: SQLiteDatabase, from: String, to: String) {
-        listOf("sent_times", "reminders").forEach { db.execSQL("UPDATE OR IGNORE $it SET id = ? WHERE id = ?", arrayOf(to, from)) }
+        listOf("sent_times", "reminders", "replies").forEach { db.execSQL("UPDATE OR IGNORE $it SET id = ? WHERE id = ?", arrayOf(to, from)) }
         db.execSQL("UPDATE OR IGNORE file_texts SET message_id = ? WHERE message_id = ?", arrayOf(to, from))
     }
 
@@ -490,7 +492,7 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
             if ("file_texts" in oldTables) old.rawQuery("SELECT * FROM file_texts", null).use { row ->
                 while (row.moveToNext()) added[row.getString(0)]?.let { insert("file_texts", values(row).apply { put("message_id", it) }) }
             }
-            listOf("sent_times", "reminders").filter { it in oldTables }.forEach { table ->
+            listOf("sent_times", "reminders", "replies").filter { it in oldTables }.forEach { table ->
                 old.rawQuery("SELECT * FROM $table", null).use { row -> while (row.moveToNext()) added[row.getString(0)]?.let { insert(table, values(row).apply { put("id", it) }) } }
             }
             added.values.forEach { db.delete("deleted_messages", "id IN (?, ?)", arrayOf(it, DELETED_TEXT + it)) }
@@ -546,7 +548,16 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
             val simId = message.simId.takeIf { it != 0 } ?: simIdFor(message.googleSimId).takeIf { it != 0 } ?: storedSim
             db.insertWithOnConflict("messages", null, message.copy(simId = simId).toRow(), SQLiteDatabase.CONFLICT_REPLACE)
             saveAttachments(db, message)
+            if (message.replyToId.isNotEmpty()) db.execSQL("INSERT OR REPLACE INTO replies VALUES(?, ?)", arrayOf(message.id, message.replyToId))
         }
+    }
+
+    /** The message that [messageId] answers, or an empty text. */
+    fun replyTo(messageId: String): String = readableDatabase.rawQuery("SELECT reply_to FROM replies WHERE id = ?", arrayOf(messageId)).use { if (it.moveToFirst()) it.getString(0) else "" }
+
+    private fun quoteOf(messageId: String, conversationId: String): Quote {
+        val message = message(messageId)?.takeIf { it.conversationId == conversationId && it.id !in hiddenMessages } ?: return Quote(messageId, "", "Message not here")
+        return Quote(messageId, if (message.isIncoming) message.senderName else "You", message.previewText.take(QUOTED))
     }
 
     private fun simOf(db: SQLiteDatabase, messageId: String): Int = if (messageId.isEmpty()) 0 else
@@ -737,7 +748,7 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
                 db.rawQuery("SELECT messages.* FROM messages JOIN trash_parts ON trash_parts.id = messages.id WHERE conversation_id = ? AND position = ${MessagePart.TEXT}", arrayOf(id))
                     .readAll { it.toMessage() }.forEach { noteDeleted(db, it.id, it) }
                 val own = "IN (SELECT id FROM messages WHERE conversation_id = ?)"
-                listOf("sent_times", "reminders", "trash_parts", "locked_messages").forEach { db.execSQL("DELETE FROM $it WHERE id $own", arrayOf(id)) }
+                listOf("sent_times", "reminders", "replies", "trash_parts", "locked_messages").forEach { db.execSQL("DELETE FROM $it WHERE id $own", arrayOf(id)) }
                 db.execSQL("DELETE FROM attachments WHERE message_id $own", arrayOf(id))
                 db.execSQL("DELETE FROM messages WHERE conversation_id = ?", arrayOf(id))
                 db.execSQL("DELETE FROM trash WHERE batch = $batch")
@@ -989,7 +1000,7 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
 
     /** Takes back a message that hasn't been sent. Its files stay, for editing. Null when it is too late. */
     fun takeBack(id: String): Message? {
-        val message = message(id)?.takeIf { it.status == DeliveryStatus.SCHEDULED } ?: return null
+        val message = message(id)?.takeIf { it.status == DeliveryStatus.SCHEDULED }?.copy(replyToId = replyTo(id)) ?: return null
         inTransaction { deleteRows(it, id) }
         return message
     }
@@ -1367,9 +1378,12 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
         ).readAll { it.getString(0) to it.getLong(1) }.toMap()
         val sentTimes = timesFrom("sent_times", "sent_times.sent_at")
         val reminders = timesFrom("reminders", "remind_at")
+        val replies = readableDatabase.rawQuery("SELECT replies.id, reply_to FROM replies JOIN messages ON messages.id = replies.id WHERE conversation_id = ?", arrayOf(conversationId))
+            .readAll { it.getString(0) to it.getString(1) }.toMap()
         return readableDatabase.rawQuery(
             "SELECT * FROM messages WHERE conversation_id = ? ORDER BY sent_at DESC LIMIT $limit", arrayOf(conversationId),
         ).readAll { it.toMessage() }.map { it.copy(attachments = files[it.id].orEmpty(), isSyncOff = it.id in syncOff, isLocked = it.id in locked, sentEarlierAt = sentTimes[it.id] ?: 0, remindAt = reminders[it.id] ?: 0) }
+            .map { message -> replies[message.id]?.let { message.copy(replyToId = it, quote = quoteOf(it, conversationId)) } ?: message }
             .filter { it.id !in hiddenMessages }.map { message -> if (hiddenParts.isEmpty()) message else message.keepParts { it !in hiddenParts } }.asReversed()
     }
 
@@ -1452,6 +1466,7 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
         /** A range instead of LIKE, so the index on it is used. */
         const val IN_TRASH = "(conversation_id >= 'trash:' AND conversation_id < 'trash;')"
         const val IS_ANSWERED = "EXISTS (SELECT 1 FROM messages AS answer WHERE answer.conversation_id = messages.conversation_id AND answer.is_incoming = 1 AND answer.is_system = 0 AND answer.sent_at > messages.sent_at)"
+        const val QUOTED = 200
         const val TWIN_BEFORE_MS = 60_000L
         const val TWIN_AFTER_MS = 86_400_000L
         const val NOTES_HINT = "Write yourself something"

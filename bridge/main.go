@@ -55,6 +55,8 @@ type command struct {
 	On       bool `json:"on"`
 	ForceRCS bool `json:"force_rcs"`
 
+	ReplyTo string `json:"reply_to"` // the message this one answers
+
 	Numbers []string `json:"numbers"`
 	Action  string   `json:"action"`
 
@@ -313,6 +315,9 @@ func (b *bridge) remember(c *gmproto.Conversation) {
 // namedMsgJSON fills in the sender from the chat's people when the message doesn't say.
 func (b *bridge) namedMsgJSON(m *gmproto.Message) obj {
 	o := msgJSON(m)
+	if to := m.GetReplyMessage().GetMessageID(); to != "" {
+		o["reply_to"] = to
+	}
 	b.dataLock.Lock()
 	if findSIM(b.sims, m.GetParticipantID()) != nil {
 		o["sim"] = m.GetParticipantID() // our own message, and the SIM it really went out with
@@ -832,6 +837,9 @@ func (b *bridge) send(cmd command) error {
 	request := buildSend(id, c, sims, chosen, text, file)
 	// Without this, Google Messages may send it as SMS when RCS can't reach someone.
 	request.ForceRCS = cmd.ForceRCS && c.GetType() == gmproto.ConversationType_RCS
+	if cmd.ReplyTo != "" && c.GetType() == gmproto.ConversationType_RCS { // SMS has no such thing
+		request.Reply = &gmproto.ReplyPayload{MessageID: cmd.ReplyTo}
+	}
 	resp, err := cli.SendMessage(sendCtx, request)
 	if err != nil {
 		return err

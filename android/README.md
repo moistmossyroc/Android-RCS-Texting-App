@@ -289,6 +289,14 @@ Also: encrypted backup and restore, home computer sync.
   file. Files of messages that aren't sent yet are left alone.
 - **`ui/Templates.kt`**: texts in the settings as a JSON list, behind the plus in a chat.
 
+## Replies, dates, parcels and PDF (0.34)
+- **Replies**: `reply_to` goes to and comes from the bridge (libgm's `ReplyPayload`). Table `replies(id, reply_to)`. Only offered in RCS chats and for messages
+  Google knows. `Message.quote` is filled in by `MessageStore.messages`. Answers loaded before 0.34 have no quote. Not yet confirmed with a real RCS chat.
+- **`utils/EventTimes.kt`** finds days with a time, counted from when the message was sent. A bare "tomorrow" is left alone. A tap opens the calendar app with a
+  new entry, so this app needs no calendar permission.
+- **`utils/Parcels.kt`**: UPS and USPS numbers are recognized by their form, FedEx and DHL only when the carrier is named. Nothing goes online before a tap.
+- **`ui/ChatPdf.kt`** draws a chat on pages, with small copies of up to 400 photos.
+
 ## Source control
 Local git only, started at 0.32. `.gitignore` keeps `test.keystore`, `session.json`, databases and APKs out. Without that key no update installs over
 the app, so keep a second copy of it somewhere else.

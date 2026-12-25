@@ -25,6 +25,7 @@ import app.rcstext.model.DeliveryStatus
 import app.rcstext.model.GroupMember
 import app.rcstext.model.Message
 import app.rcstext.model.MessagePart
+import app.rcstext.model.Quote
 import app.rcstext.model.sentBy
 import app.rcstext.utils.bubbleTime
 import app.rcstext.utils.Joined
@@ -43,6 +44,8 @@ interface MessageTaps {
     fun onHold(message: Message, part: MessagePart?)
     fun onAttachment(message: Message, attachment: Attachment)
     fun onLink(url: String)
+    /** The quoted message above an answer. */
+    fun onQuote(quote: Quote) = Unit
 }
 
 class MessageAdapter(
@@ -56,7 +59,7 @@ class MessageAdapter(
 ) : ListAdapter<Message, MessageAdapter.Row>(Differ) {
     class Row(
         root: View, val separator: TextView, val markSpace: View, val body: View, val sender: TextView, val files: LinearLayout,
-        val bubble: LinearLayout, val text: TextView, val status: TextView, val fileStatus: TextView, val reactions: TextView,
+        val bubble: LinearLayout, val text: TextView, val status: TextView, val fileStatus: TextView, val reactions: TextView, val quote: TextView,
     ) : RecyclerView.ViewHolder(root) {
         var shownFiles: List<Attachment> = emptyList()
         var look: Look? = null
@@ -136,10 +139,12 @@ class MessageAdapter(
             elevation = dp(1).toFloat()
         }
         val files = column().apply { gravity = side; setPadding(if (viewType == INCOMING) dp(tailDp) else 0, 0, if (viewType == OUTGOING) dp(tailDp) else 0, 0) }
+        val quote = quoteLabel(palette).apply { maxWidth = (resources.displayMetrics.widthPixels * 0.68f).toInt() }
         val body = column().apply {
             gravity = side
-            listOf(sender, files, bubble, fileStatus, reactions).forEach { view ->
+            listOf(sender, quote, files, bubble, fileStatus, reactions).forEach { view ->
                 addView(view, LinearLayout.LayoutParams(WRAP, WRAP).apply {
+                    if (view === quote) { bottomMargin = dp(2); marginStart = dp(tailDp); marginEnd = dp(tailDp) }
                     if (view === reactions) { topMargin = -dp(6); marginStart = dp(tailDp + 6); marginEnd = dp(tailDp + 6) }
                 })
             }
@@ -154,7 +159,7 @@ class MessageAdapter(
                 addView(body, stretch())
             }, LinearLayout.LayoutParams(MATCH, WRAP))
         }
-        Row(root, separator, markSpace, body, sender, files, bubble, text, status, fileStatus, reactions).also(::listenTo)
+        Row(root, separator, markSpace, body, sender, files, bubble, text, status, fileStatus, reactions, quote).also(::listenTo)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -170,6 +175,7 @@ class MessageAdapter(
             if (event.actionMasked == MotionEvent.ACTION_DOWN) rowY = event.y
             false
         }
+        row.quote.setOnClickListener { row.message()?.quote?.let(taps::onQuote) }
         fun partFor(view: View): MessagePart? = when (view) {
             row.bubble, row.text -> partViews(row.itemView, row).lastOrNull()?.first
             row.itemView -> partAt(row, rowY)
@@ -228,8 +234,9 @@ class MessageAdapter(
         row.separator.showText(if (hasSeparator) separatorOf(message) else "")
         val showSender = isGroup && message.isIncoming && (hasSeparator || previous?.isIncoming != true || previous.senderName != message.senderName)
         row.sender.showText(if (showSender) message.senderName else "")
+        row.quote.showText(message.quote?.let(::quoteText) ?: "")
         row.markSpace.visibility = if (selected.isEmpty()) View.GONE else View.VISIBLE
-        row.text.text = withLinks(message.text.trimEnd())
+        row.text.text = withLinks(message.text.trimEnd(), message.sentAt)
         val hasBubble = message.text.isNotEmpty() || message.attachments.isEmpty()
         row.bubble.visibility = if (hasBubble) View.VISIBLE else View.GONE
         row.joined = joinedAt(position)

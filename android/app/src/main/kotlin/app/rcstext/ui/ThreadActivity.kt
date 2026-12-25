@@ -40,6 +40,7 @@ import app.rcstext.model.Conversation
 import app.rcstext.model.DeliveryStatus
 import app.rcstext.model.Message
 import app.rcstext.model.MessagePart
+import app.rcstext.model.Quote
 import app.rcstext.model.parts
 import app.rcstext.model.picked
 import app.rcstext.model.pickedFrom
@@ -79,6 +80,7 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
     private lateinit var popup: MessagePopup
     private lateinit var photoPanel: PhotoPanel
     private lateinit var strip: AttachedStrip
+    private lateinit var replyStrip: ReplyStrip
     private lateinit var typingDots: TypingDots
     private val typing = TypingReporter { app.repository.setTyping(conversationId, it) }
     private lateinit var simChip: SimChip
@@ -125,6 +127,7 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
         }
         strip = AttachedStrip(this, palette, thumbnails, ::crop) { photoPanel.refreshChosen(); showSendButton() }
         photoPanel = PhotoPanel(this, palette, panelButtons(), chosen = { strip.picked.map { it.source } }, onTap = ::togglePhoto)
+        replyStrip = ReplyStrip(this, palette)
         simChip = SimChip(this, ::openSims)
         simWarning = SimWarning(this, ::openSims)
         bridgeBanner = BridgeBanner(this)
@@ -132,6 +135,7 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
         val content = column().apply {
             addView(scrollHelp.view, LinearLayout.LayoutParams(MATCH, 0, 1f))
             addView(typingDots, LinearLayout.LayoutParams(dp(58), dp(32)).apply { setMargins(dp(14), 0, 0, dp(6)) })
+            addView(replyStrip.view, LinearLayout.LayoutParams(MATCH, WRAP))
             addView(strip.view)
             addView(counter, LinearLayout.LayoutParams(MATCH, WRAP))
             addView(bridgeBanner.view, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -473,7 +477,7 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
         val fullText = if (text.isEmpty() || signature.isEmpty()) text else "$text\n$signature"
         val delayed = app.settings.sendDelayFor(conversationId).takeIf { it > 0 }?.let { System.currentTimeMillis() + it * 1000L } ?: 0
         input.text.clear()
-        app.repository.send(conversationId, fullText, strip.take(), if (sendAt > 0) sendAt else delayed, simId)
+        app.repository.send(conversationId, fullText, strip.take(), if (sendAt > 0) sendAt else delayed, simId, replyToId = replyStrip.take())
         photoPanel.close()
         if (app.settings.closeKeyboardAfterSending) hideKeyboard()
     }
@@ -680,6 +684,7 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
         val picked = message.picked(part)
         val one = listOf(picked.chosen)
         val choices = buildList {
+            if (canReplyTo(message)) add(PopupAction(R.drawable.ic_reply, "Reply") { startReply(message) })
             if (canGoByPhone(message)) add(PopupAction(0, phoneActionName(message)) { app.repository.sendAsSms(message.id) })
             if (canCopyAsSms(message)) add(PopupAction(0, phoneActionName(message)) { app.repository.sendCopyAsSms(message.id); showToast("Sending it as SMS too") })
             val code = if (message.isIncoming) findCode(message.text) else null
@@ -695,6 +700,13 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
         val onReact: ((String) -> Unit)? = if (canReactTo(message)) { emoji -> app.repository.react(message, emoji) } else null
         popup.show(bubble, list, message.isIncoming, message.reactions.firstOrNull { it.isMine }?.emoji, onReact, choices)
     }
+
+    /** Only RCS knows which message another one answers. */
+    private fun canReplyTo(message: Message) = canReactTo(message) && message.takesRealReactions && chat?.isRcs == true && !app.settings.sendWay(conversationId).isByPhone
+
+    private fun startReply(message: Message) { replyStrip.show(message, message.senderName.ifEmpty { chat?.name.orEmpty() }); showKeyboard() }
+
+    override fun onQuote(quote: Quote) { jumpTo = quote.messageId; onDataChanged() }
 
     private fun canReactTo(message: Message) = canSend && !isNotes && !message.isSystem && !message.isUnsent
 
@@ -754,6 +766,7 @@ class ThreadActivity : Activity(), MessageRepository.Listener, MessageTaps, Show
         val text = if (signature.isEmpty()) original.text else original.text.removeSuffix("\n$signature")
         input.setText(listOf(text, typed).filter { it.isNotEmpty() }.joinToString("\n"))
         input.setSelection(input.text.length)
+        if (original.replyToId.isNotEmpty()) app.repository.load({ it.message(original.replyToId) }) { it?.let(::startReply) }
         original.attachments.forEach { strip.add(PickedFile(null, it)) }
     }
 

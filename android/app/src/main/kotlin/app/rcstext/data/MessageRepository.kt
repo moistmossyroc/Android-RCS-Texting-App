@@ -675,7 +675,7 @@ class MessageRepository(private val context: Context, private val notifier: Mess
      * [isExact] leaves the text alone, whatever the SMS settings say.
      */
     fun send(
-        conversationId: String, text: String, files: List<Attachment> = emptyList(), sendAt: Long = 0, simId: Int = 0, isExact: Boolean = false,
+        conversationId: String, text: String, files: List<Attachment> = emptyList(), sendAt: Long = 0, simId: Int = 0, isExact: Boolean = false, replyToId: String = "",
     ) = worker.execute {
         if (conversationId == Conversation.NOTES_ID) return@execute saveNote(text, files)
         val chat = store.conversation(conversationId)
@@ -694,7 +694,7 @@ class MessageRepository(private val context: Context, private val notifier: Mess
                 id = localId, conversationId = conversationId, sentAt = now + index, text = part,
                 senderName = "", isIncoming = false, isSystem = false, isRcs = isRcs, simId = usedSim,
                 status = if (isLater) DeliveryStatus.SCHEDULED else DeliveryStatus.QUEUED,
-                attachments = listOfNotNull(file?.copy(messageId = localId, position = 0)),
+                attachments = listOfNotNull(file?.copy(messageId = localId, position = 0)), replyToId = if (index == 0 && isRcs) replyToId else "",
             )
         }
         store.saveMessages(messages)
@@ -766,7 +766,7 @@ class MessageRepository(private val context: Context, private val notifier: Mess
         val id = Message.UNSENT_PREFIX + UUID.randomUUID().toString().replace("-", "").take(12)
         val simId = store.message(failed.id)?.simId ?: failed.simId
         val again = failed.copy(
-            id = id, localId = "", sentAt = System.currentTimeMillis(), status = DeliveryStatus.QUEUED, reactions = emptyList(), simId = simId,
+            id = id, localId = "", sentAt = System.currentTimeMillis(), status = DeliveryStatus.QUEUED, reactions = emptyList(), simId = simId, replyToId = store.replyTo(failed.id),
             attachments = failed.attachments.filter { it.path.isNotEmpty() }.map { it.copy(messageId = id, position = 0) },
         )
         store.saveMessages(listOf(again))
@@ -970,7 +970,7 @@ class MessageRepository(private val context: Context, private val notifier: Mess
             val settings = context.app.settings
             val (file, path) = fileToSend(message, (if (message.isRcs) settings.rcsPhotoSize else settings.mmsPhotoSize).bytes)
             val isOnlyRcs = message.isRcs && (settings.onlyRcs || settings.sendWay(message.conversationId) == SendWay.RCS)
-            bridge.send(BridgeProtocol.send(message.id, message.conversationId, message.text, file, path, sim?.googleId.orEmpty(), isOnlyRcs))
+            bridge.send(BridgeProtocol.send(message.id, message.conversationId, message.text, file, path, sim?.googleId.orEmpty(), isOnlyRcs, store.replyTo(message.id)))
         }
         if (isWaitingForSims) worker.schedule({
             sims.hasGoogleSims = true // it never came, so the message is held and the user told

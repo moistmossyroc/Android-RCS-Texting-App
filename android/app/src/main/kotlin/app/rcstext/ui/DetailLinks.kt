@@ -3,6 +3,7 @@ package app.rcstext.ui
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.provider.CalendarContract
 import android.provider.ContactsContract
 import android.telephony.PhoneNumberUtils
 import android.text.SpannableString
@@ -14,18 +15,26 @@ import app.rcstext.app
 import app.rcstext.model.Conversation
 import app.rcstext.utils.TextDetail
 import app.rcstext.utils.copyText
+import app.rcstext.utils.EventTime
 import app.rcstext.utils.findDetails
+import app.rcstext.utils.findEventTimes
+import app.rcstext.utils.findParcels
 import app.rcstext.utils.normalizeAddress
 
 fun mapUri(address: String): Uri = Uri.parse("geo:0,0?q=" + Uri.encode(address.replace('\n', ' ')))
 fun readableNumber(address: String): String = if ('@' in address) address else PhoneNumberUtils.formatNumber(address, "US") ?: address
 private fun dialUri(number: String): Uri = Uri.fromParts("tel", number.filter { it.isDigit() || it == '+' }, null)
 
-/** Underlines web links, email addresses, phone numbers and street addresses. */
-fun withLinks(text: String): CharSequence {
+/** Underlines web links, email addresses, tracking numbers, phone numbers, street addresses and, with [sentAt], dates. */
+fun withLinks(text: String, sentAt: Long = 0): CharSequence {
     val spannable = SpannableString(text)
     // No link or email address without a dot, and the search for them is slow.
     if ('.' in text) Linkify.addLinks(spannable, Linkify.WEB_URLS or Linkify.EMAIL_ADDRESSES)
+    fun link(start: Int, end: Int, url: String) {
+        if (spannable.getSpans(start, end, URLSpan::class.java).isEmpty()) spannable.setSpan(URLSpan(url), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+    findParcels(text).forEach { link(it.start, it.end, it.url) }
+    if (sentAt > 0) findEventTimes(text, sentAt).forEach { link(it.start, it.end, eventUri(it, text)) }
     findDetails(text).filter { spannable.getSpans(it.start, it.end, URLSpan::class.java).isEmpty() }.forEach { detail ->
         val target = if (detail.kind == TextDetail.Kind.PHONE) dialUri(detail.text) else mapUri(detail.text)
         spannable.setSpan(URLSpan(target.toString()), detail.start, detail.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -33,10 +42,24 @@ fun withLinks(text: String): CharSequence {
     return spannable
 }
 
+private fun eventUri(event: EventTime, text: String): String = Uri.Builder().scheme(EVENT_SCHEME).authority("new")
+    .appendQueryParameter("begin", event.begin.toString()).appendQueryParameter("day", event.isAllDay.toString()).appendQueryParameter("text", text).build().toString()
+
+private const val EVENT_SCHEME = "mmr-event"
+
+/** The calendar app opens with a new entry filled in. Nothing is saved until the user does that there. */
+private fun Activity.addToCalendar(event: Uri) {
+    val begin = event.getQueryParameter("begin")?.toLongOrNull() ?: return
+    val isAllDay = event.getQueryParameter("day").toBoolean()
+    openSafely(Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI).putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin)
+        .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, begin + if (isAllDay) 86_400_000L else 3_600_000L)
+        .putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, isAllDay).putExtra(CalendarContract.Events.DESCRIPTION, event.getQueryParameter("text")))
+}
+
 /** A phone number asks what to do. An address opens in the maps app, and everything else where it belongs. */
 fun Activity.openLink(url: String) {
     val target = Uri.parse(url)
-    if (target.scheme == "tel") showNumberActions(target.schemeSpecificPart) else openSafely(Intent(Intent.ACTION_VIEW, target))
+    if (target.scheme == "tel") showNumberActions(target.schemeSpecificPart) else if (target.scheme == EVENT_SCHEME) addToCalendar(target) else openSafely(Intent(Intent.ACTION_VIEW, target))
 }
 
 /** Call, message or copy. Works for an email address too, except for calling. */

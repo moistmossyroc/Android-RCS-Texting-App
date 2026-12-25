@@ -111,10 +111,10 @@ object BridgeProtocol {
         command("read", "conv" to conversationId, "id" to newestMessageId)
     /** With a [googleSimId] it leaves from that SIM or not at all. */
     fun send(
-        localId: String, conversationId: String, text: String, file: Attachment?, filePath: String, googleSimId: String, isOnlyRcs: Boolean = false,
+        localId: String, conversationId: String, text: String, file: Attachment?, filePath: String, googleSimId: String, isOnlyRcs: Boolean = false, replyToId: String = "",
     ): String = command(
         "send", "force_rcs" to isOnlyRcs, "id" to localId, "conv" to conversationId, "text" to text, "sim" to googleSimId,
-        "path" to filePath, "mime" to file?.mimeType.orEmpty(), "name" to file?.name.orEmpty(),
+        "path" to filePath, "mime" to file?.mimeType.orEmpty(), "name" to file?.name.orEmpty(), "reply_to" to replyToId,
     )
     fun typing(conversationId: String, isTyping: Boolean, googleSimId: String): String =
         command("typing", "conv" to conversationId, "on" to isTyping, "sim" to googleSimId)
@@ -165,6 +165,7 @@ object BridgeProtocol {
             Reaction(it.optString("emoji"), it.optInt("count", 1), it.optBoolean("mine"))
         },
         googleSimId = json.optString("sim"),
+        replyToId = json.optString("reply_to"),
         isDeletedByGoogle = json.optBoolean("deleted"),
         isDownloading = json.optString("status").let { it.startsWith("INCOMING") && "AUTO_DOWNLOAD" in it },
     )

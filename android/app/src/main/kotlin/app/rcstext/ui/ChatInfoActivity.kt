@@ -68,7 +68,7 @@ class ChatInfoActivity : Activity(), ShowsChat {
             startActivity(ChatMediaActivity.intent(this, chat.id))
         }
         page.row("Add to Home Screen", summary = "Opens this chat with one tap.") { addToHomeScreen(chat) }
-        page.row("Share This Chat", summary = "As a text file, by mail or any other app. Photos are only named.") { shareChat(chat) }
+        page.row("Share This Chat", summary = "As a text file, or as a PDF with photos.") { shareChat(chat) }
         if (people.isNotEmpty()) page.section(if (people.size == 1) "Person in Chat" else "${people.size} People in Chat")
         val groupColor = app.settings.bubbleColors(chat.id, base).received
         people.forEach { page.add(personRow(it, palette, groupColor.takeIf { chat.isGroup })) }

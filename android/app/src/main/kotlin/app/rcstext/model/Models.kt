@@ -87,6 +87,9 @@ data class Reaction(val emoji: String, val count: Int, val isMine: Boolean) {
     }
 }
 
+/** The start of an answered message, shown above the answer. */
+data class Quote(val messageId: String, val sender: String, val text: String)
+
 data class Message(
     val id: String,
     val conversationId: String,
@@ -119,6 +122,10 @@ data class Message(
     val sentEarlierAt: Long = 0,
     /** When the user wants to be reminded of it, 0 for never. */
     val remindAt: Long = 0,
+    /** The message it answers. Empty for most. */
+    val replyToId: String = "",
+    /** What that message says, only in lists of a chat. */
+    val quote: Quote? = null,
 ) {
     /**
      * A group text is an MMS. Until its content is there nobody knows it is for a group, so it sits empty in the
