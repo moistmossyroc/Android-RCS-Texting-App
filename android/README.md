@@ -332,7 +332,7 @@ Also: encrypted backup and restore, home computer sync.
 - **Group messages separately** (`SendWay.EACH`, `AppSettings.splitsGroups`): `MessageRepository.sendSeparately` puts one message into everyone's own chat. The group keeps the original with the status `SENT_EACH`, still with a `tmp_` id, because Google never knows it.
 - **Color Each Contact** (`ContactColors.kt`, `photoColor`): worked out from the photo or the name, kept in `contact_colors`, looked at again only when that changes. `contactColor` gives the user's own choice first.
 - **Suggest Replies** (`ReplyChips`, `suggestReplies`): ML Kit on the phone, English only, only for a fresh incoming message that isn't a code. A tap writes, never sends.
-- **Emoji styles** (`Typefaces`): another emoji font as fallback behind the letters. Fonts in `assets/emoji`: Noto Emoji (OFL 1.1), Twemoji by Twitter/Mozilla (CC BY 4.0), OpenMoji (CC BY-SA 4.0).
+- **Emoji styles** (`Typefaces`): another emoji font as fallback behind the letters. Fonts in `assets/emoji`: Noto Emoji (OFL 1.1), Twemoji by Twitter/Mozilla (CC BY 4.0). The APK has to stay under 30 MiB to be sent in chat, so the code in it is compressed too.
 - Fixed: with frosted bars, messages showed through the reply strip below the list.
 
 ## Source control

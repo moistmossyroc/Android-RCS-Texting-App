@@ -9,7 +9,7 @@ import java.io.File
 
 /** Stored by position, so new ones go at the end. [asset] is empty for the phone's own and for the user's file. */
 enum class EmojiStyle(val label: String, val asset: String = "") {
-    PHONE("Phone's own"), GOOGLE("Google", "emoji/google.ttf"), TWITTER("Twitter", "emoji/twitter.ttf"), OPENMOJI("OpenMoji, outlined", "emoji/openmoji.ttf"), OWN("Your own font file")
+    PHONE("Phone's own"), GOOGLE("Google", "emoji/google.ttf"), TWITTER("Twitter", "emoji/twitter.ttf"), OWN("Your own font file")
 }
 
 /** Puts the emoji of another font behind the letters of the chosen one. Emoji the font lacks stay the phone's. */

@@ -62,7 +62,8 @@ android {
     }
     sourceSets["main"].jniLibs.srcDir(bridgeOutput)
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("signInScript"))
-    packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/libbridge.so" } }
+    // The code is compressed too, so the APK is small enough to be sent in chat.
+    packaging { dex.useLegacyPackaging = true; jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/libbridge.so" } }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
