@@ -34,9 +34,10 @@ type Computer struct {
 
 // Progress is what the window shows while the phone sends.
 type Progress struct {
-	Done   int       `json:"done"`
-	Total  int       `json:"total"`
-	SeenAt time.Time `json:"-"`
+	Done     int       `json:"done"`
+	Total    int       `json:"total"`
+	IsPaused bool      `json:"isPaused"`
+	SeenAt   time.Time `json:"-"`
 }
 
 func newComputer(config *Config, dataDir string) *Computer {
@@ -203,7 +204,10 @@ func (c *Computer) hasRoom(w http.ResponseWriter, size int64) bool {
 	return false
 }
 
-const minimumFree = 500 << 20
+const (
+	minimumFree  = 500 << 20
+	silenceLimit = 45 * time.Second
+)
 
 func (c *Computer) takeMedia(w http.ResponseWriter, r *http.Request) {
 	if r.ContentLength < 0 {
@@ -218,11 +222,24 @@ func (c *Computer) takeMedia(w http.ResponseWriter, r *http.Request) {
 	if !c.hasRoom(w, r.ContentLength) {
 		return
 	}
-	c.saving.Lock()
-	defer c.saving.Unlock()
-	if err := c.folder().saveMedia(r.URL.Query().Get("name"), r.Body, r.ContentLength); err != nil {
+	if err := c.folder().saveMedia(r.URL.Query().Get("name"), givingUp(w, r.Body), r.ContentLength); err != nil {
 		c.fail(w, "saving a file", err)
 	}
+}
+
+// patient ends a connection that has been silent for a while. Otherwise a phone that left would hold it for many minutes.
+type patient struct {
+	source     io.Reader
+	controller *http.ResponseController
+}
+
+func givingUp(w http.ResponseWriter, source io.Reader) io.Reader {
+	return patient{source, http.NewResponseController(w)}
+}
+
+func (p patient) Read(buffer []byte) (int, error) {
+	p.controller.SetReadDeadline(time.Now().Add(silenceLimit))
+	return p.source.Read(buffer)
 }
 
 func (c *Computer) giveMedia(w http.ResponseWriter, r *http.Request) {
@@ -246,9 +263,10 @@ func (c *Computer) takeMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	c.saving.Lock()
 	defer c.saving.Unlock()
+	c.folder().removeUnfinished(time.Now())
 	folder := c.folder()
 	unfinished := filepath.Join(folder.path, "unfinished.tmp")
-	if err := writeAll(unfinished, r.Body, r.ContentLength); err != nil {
+	if err := writeAll(unfinished, givingUp(w, r.Body), r.ContentLength, true); err != nil {
 		c.fail(w, "saving the messages", err)
 		return
 	}

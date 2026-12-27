@@ -384,3 +384,32 @@ func TestTheProofMatchesThePhones(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// A connection that hangs must not keep the next try waiting.
+func TestABrokenConnectionDoesNotBlockTheNext(t *testing.T) {
+	computer, phone := startComputer(t)
+	phone.pairWith(computer)
+	hanging, feed := io.Pipe()
+	defer feed.Close()
+	request, _ := http.NewRequest("PUT", phone.base+"/media?name=a.jpg", hanging)
+	request.ContentLength = 5
+	request.Header.Set("X-Token", phone.token)
+	go phone.client.Do(request)
+	feed.Write([]byte("ph"))
+	done := make(chan int, 1)
+	go func() {
+		status, _ := phone.send("PUT", "/media?name=a.jpg", []byte("photo"))
+		done <- status
+	}()
+	select {
+	case status := <-done:
+		if status != 200 {
+			t.Fatal(status)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the second try is stuck behind the first")
+	}
+	if _, sizes := phone.send("GET", "/files", nil); strings.TrimSpace(sizes) != `{"a.jpg":5}` {
+		t.Fatal(sizes)
+	}
+}

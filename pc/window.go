@@ -156,9 +156,8 @@ func (c *Computer) state() windowState {
 	c.mutex.RLock()
 	defer c.mutex.RUnlock()
 	state.Messages, state.Problem = c.messageCount, c.problem
-	if time.Since(c.progress.SeenAt) < time.Minute {
-		state.Progress = c.progress
-	}
+	state.Progress = c.progress
+	state.Progress.IsPaused = time.Since(c.progress.SeenAt) > time.Minute
 	return state
 }
 

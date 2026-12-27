@@ -10,7 +10,6 @@ import android.view.WindowManager
 import android.widget.TextView
 import app.rcstext.R
 import app.rcstext.app
-import app.rcstext.data.ComputerResult
 import app.rcstext.data.FolderBackupResult
 import app.rcstext.data.FoundComputer
 import app.rcstext.data.HomeComputer
@@ -70,7 +69,7 @@ class BackupActivity : Activity() {
 
     private fun showComputer(page: SettingsPage) {
         val computer = app.settings.homeComputer
-        computerStatus = if (computer == null) page.row("Connect a Computer", summary = "Your own PC keeps a copy of all messages, photos and files, up to date each day while the phone charges on Wi-Fi. It goes straight to your PC, encrypted, with no cloud in between. Start MMR Messages on the PC first.") {
+        computerStatus = if (computer == null) page.row("Connect a Computer", summary = "Your own PC keeps a copy of all messages, photos and files, up to date each day on Wi-Fi. It goes straight to your PC, encrypted, with no cloud in between. Start MMR Messages on the PC first.") {
             if (isBusy) showToast("Still working") else findComputer()
         } else page.row(computer.name, summary = computerLine()) {
             if (isBusy) return@row showToast("Still working")
@@ -80,7 +79,9 @@ class BackupActivity : Activity() {
             ))
         }
         if (computer == null) return
-        page.row("Back Up to It Now", summary = "Only sends what is new.") { if (claim()) backUp(computer) else showToast("Still working") }
+        page.row("Back Up to It Now", summary = "Only sends what is new.") {
+            if (isBusy) showToast("Still working") else { computerStatus.text = "Connecting"; ComputerBackupJob.runNow(this) }
+        }
         page.row("Restore from It", summary = "Adds what is missing here. Nothing on this phone is replaced or removed.") {
             if (claim()) restore(computerStatus) { app.repository.readFromComputer(computer, it) } else showToast("Still working")
         }
@@ -120,17 +121,26 @@ class BackupActivity : Activity() {
             when {
                 result == null -> "Can't reach it. Is this phone on the same network, and did Windows ask to allow the program?"
                 result.computer == null -> "That code wasn't right, or it ran out"
-                else -> "Connected. The first backup runs the next time you charge."
+                else -> "Connected. Tap Back Up to It Now for the first one."
             }
         }
     }
 
-    /** After [claim]. */
-    private fun backUp(computer: HomeComputer) = work("Backing up. Keep this page open.", computerStatus) { say ->
-        val result = app.repository.writeToComputer(computer, { false }) { done, total -> if (done % 20 == 0 || done == total) say("%,d of %,d files are on the computer. Keep this page open.".format(done, total)) }
-        app.settings.noteComputerBackup(result)
-        if (result == ComputerResult.DONE) { app.notifier.hideBackupProblem(); "Saved ${fullTime(System.currentTimeMillis())}" } else result.problem
+    /** While the backup runs, and once more when it ended. */
+    private fun showComputerProgress() {
+        if (app.settings.homeComputer == null) return
+        computerStatus.text = ComputerBackupJob.progress?.let { (done, total) ->
+            if (total == 0) "Connecting" else "%,d of %,d files are on the computer. You can leave this page.".format(done, total)
+        } ?: computerLine()
     }
+
+    override fun onStart() {
+        super.onStart()
+        ComputerBackupJob.onProgress = { runOnUiThread(::showComputerProgress) }
+        if (ComputerBackupJob.progress != null) showComputerProgress()
+    }
+
+    override fun onStop() { super.onStop(); ComputerBackupJob.onProgress = null }
 
     private fun lastLine() = maxOf(app.settings.lastBackupAt, app.settings.lastFolderBackupAt, app.settings.lastComputerBackupAt).let { if (it == 0L) "None yet" else fullTime(it) } +
         if (app.settings.backupFolder != null && app.settings.didFolderBackupFail) "\nThe last daily backup didn't work. Is the folder still there, with enough room?" else ""

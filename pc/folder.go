@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -85,9 +86,13 @@ func (f Folder) saveMedia(name string, content io.Reader, size int64) error {
 	if err != nil {
 		return err
 	}
-	if err := writeAll(target+".part", content, size); err != nil {
+	// A name of its own, because the phone may try again while a broken connection still holds the first one.
+	unfinished := fmt.Sprintf("%s.%d.part", target, time.Now().UnixNano())
+	if err := writeAll(unfinished, content, size, false); err != nil {
 		return err
 	}
+	naming.Lock()
+	defer naming.Unlock()
 	if _, err := os.Stat(target); err == nil {
 		aside := filepath.Join(f.path, replacedFolder)
 		if err := os.MkdirAll(aside, 0o700); err != nil {
@@ -97,10 +102,24 @@ func (f Folder) saveMedia(name string, content io.Reader, size int64) error {
 			return err
 		}
 	}
-	return os.Rename(target+".part", target)
+	return os.Rename(unfinished, target)
 }
 
-func writeAll(path string, content io.Reader, size int64) error {
+var naming sync.Mutex
+
+// removeUnfinished clears what broken connections left behind.
+func (f Folder) removeUnfinished(now time.Time) {
+	left, _ := filepath.Glob(filepath.Join(f.path, mediaFolder, "*.part"))
+	for _, path := range left {
+		if info, err := os.Stat(path); err == nil && now.Sub(info.ModTime()) > 24*time.Hour {
+			os.Remove(path)
+		}
+	}
+}
+
+// writeAll with [isForced] waits until the drive itself has it. That takes a network drive over a second, so it is only
+// for the messages, not for thousands of photos.
+func writeAll(path string, content io.Reader, size int64, isForced bool) error {
 	file, err := os.Create(path)
 	if err != nil {
 		return err
@@ -109,7 +128,7 @@ func writeAll(path string, content io.Reader, size int64) error {
 	if err == nil && written != size {
 		err = io.ErrUnexpectedEOF
 	}
-	if err == nil {
+	if err == nil && isForced {
 		err = file.Sync()
 	}
 	if closeErr := file.Close(); err == nil {

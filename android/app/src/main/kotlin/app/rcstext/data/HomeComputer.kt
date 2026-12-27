@@ -19,8 +19,10 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
+import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSession
 import javax.net.ssl.X509TrustManager
 
 private const val PORT = 47820
@@ -90,6 +92,9 @@ private class OnlyThatComputer(private var expected: String?) : X509TrustManager
     override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
 }
 
+/** The fingerprint says more than a name would. One object for all requests, or Android opens a new connection for each. */
+private val ANY_NAME = object : HostnameVerifier { override fun verify(name: String?, session: SSLSession?) = true }
+
 /** Encrypted requests to one computer. */
 internal class ComputerLink(address: String, port: Int, fingerprint: String?, private val token: String = "") {
     private val base = "https://${if (':' in address) "[$address]" else address}:$port"
@@ -97,7 +102,7 @@ internal class ComputerLink(address: String, port: Int, fingerprint: String?, pr
 
     fun open(method: String, path: String): HttpsURLConnection = (URL(base + path).openConnection() as HttpsURLConnection).apply {
         sslSocketFactory = sockets
-        setHostnameVerifier { _, _ -> true } // the fingerprint says more than a name would
+        hostnameVerifier = ANY_NAME
         requestMethod = method
         connectTimeout = CONNECT_MS
         readTimeout = ANSWER_MS

@@ -117,6 +117,10 @@ class MessageNotifier(private val context: Context) {
     }
 
     fun hideBackupProblem() = manager.cancel(BACKUP_ID)
+    fun computerProgress(done: Int, total: Int): Notification = Notification.Builder(context, SILENT_CHANNEL).setSmallIcon(R.drawable.ic_sync)
+        .setContentTitle("Backing up to your computer").setContentText(if (total == 0) "Connecting" else "%,d of %,d files".format(done, total))
+        .setProgress(total, done, total == 0).setOngoing(true).setOnlyAlertOnce(true)
+        .setContentIntent(PendingIntent.getActivity(context, BACKUP_ID, Intent(context, BackupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)).build()
     fun showComputerProblem(text: String) = showBackupProblem("Home computer backup didn't work", text)
     fun showBackupProblem(title: String = "Daily backup didn't work", text: String = "Check that the folder is still there and has room.") {
         val open = PendingIntent.getActivity(context, BACKUP_ID, Intent(context, BackupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)

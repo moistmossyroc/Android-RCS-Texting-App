@@ -28,6 +28,9 @@ internal fun resultOf(error: Throwable): ComputerResult = when ((error as? Refus
 private fun readSizes(input: InputStream): Map<String, Long> =
     JSONObject(input.readBytes().decodeToString()).let { sizes -> sizes.keys().asSequence().associateWith(sizes::getLong) }
 
+/** How long to wait after each try that fails, before the next one. */
+private val TRY_AGAIN_AFTER_MS = longArrayOf(2_000, 8_000, 20_000, 40_000)
+
 private class OpenComputer(val link: ComputerLink, val sizes: Map<String, Long>)
 
 /** Where it was last, then wherever it answers now. Null when it is nowhere. Refusals come out as [RefusedException]. */
@@ -56,14 +59,27 @@ fun writeToComputer(context: Context, store: MessageStore, computer: HomeCompute
     val missing = files.filter { open.sizes[it.name] != it.length() }
     val alreadyThere = files.size - missing.size
     onProgress(alreadyThere, files.size)
+    var link = open.link
+    /** Wi-Fi drops now and then, so one broken connection doesn't end it. False when it should stop. */
+    fun send(file: File, path: String): Boolean {
+        for (tries in 0..TRY_AGAIN_AFTER_MS.size) {
+            if (!file.exists()) return true // deleted meanwhile
+            try { link.put(path, file); return true } catch (refused: RefusedException) { throw refused } catch (broken: IOException) {
+                if (tries == TRY_AGAIN_AFTER_MS.size) throw broken
+            }
+            Thread.sleep(TRY_AGAIN_AFTER_MS[tries])
+            if (shouldStop()) return false
+            reach(computer)?.let { link = it.link }
+        }
+        return true
+    }
     missing.forEachIndexed { index, file ->
         if (shouldStop()) return@runCatching ComputerResult.STOPPED
         val done = alreadyThere + index + 1
-        // Deleted meanwhile is fine. Everything else isn't.
-        if (file.exists()) open.link.put("/media?name=${inPath(file.name)}&done=$done&total=${files.size}", file)
+        if (!send(file, "/media?name=${inPath(file.name)}&done=$done&total=${files.size}")) return@runCatching ComputerResult.STOPPED
         onProgress(done, files.size)
     }
-    open.link.post("/finish")
+    link.post("/finish")
     ComputerResult.DONE
 }.getOrElse { EventLog.addError("backing up to the computer", it); resultOf(it) }
 

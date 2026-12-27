@@ -208,13 +208,13 @@ function phonePart(state) {
   }
   if (!state.phone) {
     return [element('h3', {}, '2. Connect your phone'),
-      element('p', {}, state.folder ? 'You type a code once. After that the phone sends what is new each day, while it charges on Wi-Fi.' : 'Pick a folder first.'),
+      element('p', {}, state.folder ? 'You type a code once. After that the phone sends what is new each day, on Wi-Fi.' : 'Pick a folder first.'),
       element('div', { className: 'buttons' }, state.folder ? button('Show the code', () => post('api/pair')) : null)];
   }
-  const { done, total } = state.progress;
+  const { done, total, isPaused } = state.progress;
   return [element('h3', {}, state.phone),
     element('p', {}, state.lastBackupAt ? `Last backup ${exactOf(state.lastBackupAt)}. ${state.messages.toLocaleString()} messages.` : 'Connected. No complete backup yet.'),
-    ...(total ? [element('progress', { max: total, value: done }), element('p', {}, `Receiving file ${done.toLocaleString()} of ${total.toLocaleString()}`)] : []),
+    ...(total ? [element('progress', { max: total, value: done }), element('p', {}, `${isPaused ? "Paused at" : "Receiving"} file ${done.toLocaleString()} of ${total.toLocaleString()}.${isPaused ? " It goes on when the phone is back on Wi-Fi." : ""}`)] : []),
     element('div', { className: 'buttons' }, button('Connect another phone', () => post('api/pair'), 'quiet'), button('Disconnect', () => post('api/unpair'), 'quiet'))];
 }
 

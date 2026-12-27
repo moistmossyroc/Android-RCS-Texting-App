@@ -338,7 +338,8 @@ Also: encrypted backup and restore, home computer sync.
 ## Home computer backup (0.38)
 
 The program for the PC and how both sides work together: `../pc/README.md`. Settings > Backup > Home Computer connects,
-backs up now and restores. `ComputerBackupJob` does it once a day while charging on Wi-Fi. The key (`home_computer`) is in
+backs up now and restores. `ComputerBackupJob` does it once a day on Wi-Fi (not only while charging: those two rarely came together), and "now" as a
+user-initiated transfer, which Android lets run with the app closed. Since 0.39 a dropped connection is tried again. The key (`home_computer`) is in
 `ONLY_HERE`, so it never gets into a backup. The user is told when the computer wasn't reached for three days.
 
 ## Source control
