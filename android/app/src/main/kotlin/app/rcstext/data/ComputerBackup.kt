@@ -31,9 +31,12 @@ private fun readSizes(input: InputStream): Map<String, Long> =
 /** How long to wait after each try that fails, before the next one. */
 private val TRY_AGAIN_AFTER_MS = longArrayOf(2_000, 8_000, 20_000, 40_000)
 
+/** With `adb reverse tcp:47820 tcp:47820` on the computer. Without it, this fails at once. */
+private const val OVER_THE_CABLE = "127.0.0.1"
+
 private class OpenComputer(val link: ComputerLink, val sizes: Map<String, Long>)
 
-/** Where it was last, then wherever it answers now. Null when it is nowhere. Refusals come out as [RefusedException]. */
+/** Over the cable, where it was last, then wherever it answers now. Null when it is nowhere. Refusals come out as [RefusedException]. */
 private fun reach(computer: HomeComputer): OpenComputer? {
     val tried = HashSet<Pair<String, Int>>()
     fun attempt(address: String, port: Int): OpenComputer? {
@@ -41,7 +44,7 @@ private fun reach(computer: HomeComputer): OpenComputer? {
         val link = ComputerLink(address, port, computer.fingerprint, computer.token)
         return try { OpenComputer(link, link.get("/files", ::readSizes)) } catch (refused: RefusedException) { throw refused } catch (_: IOException) { null }
     }
-    return computer.addresses.take(1).firstNotNullOfOrNull { attempt(it, computer.port) }
+    return attempt(OVER_THE_CABLE, computer.port) ?: computer.addresses.take(1).firstNotNullOfOrNull { attempt(it, computer.port) }
         ?: findComputers().firstNotNullOfOrNull { attempt(it.address, it.port) }
         ?: computer.addresses.drop(1).firstNotNullOfOrNull { attempt(it, computer.port) }
 }
