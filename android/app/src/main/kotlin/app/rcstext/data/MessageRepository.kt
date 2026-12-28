@@ -289,7 +289,7 @@ class MessageRepository(private val context: Context, private val notifier: Mess
         worker.execute(::joinSplitChats)
         worker.execute(::joinSplitPhotos)
         worker.execute { EventLog.catching("checking forgotten sends") { store.failForgottenByPhone(System.currentTimeMillis() - FORGOTTEN_MS) } }
-        worker.execute { EventLog.catching("removing doubles") { store.removeDoublePlaceholders().let { if (it > 0) EventLog.add("messages shown twice, fixed: $it") } } }
+        worker.execute { EventLog.catching("removing doubles") { store.removeDoublePlaceholders(onReplaced = ::deleteFiles).let { if (it > 0) EventLog.add("messages shown twice, fixed: $it") } } }
         worker.execute { if (syncProgress.contains(LAST_SYNCED) || syncProgress.contains(ALL_CHATS_LOADED)) health.wasWorking() }
         worker.execute { EventLog.catching("setting the reminder alarm", ::waitForNextReminder) }
         emptyOldTrash()

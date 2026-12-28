@@ -49,23 +49,31 @@ fun chooseRoute(facts: SendFacts): SendRoute {
 private const val CLOCK_SLACK_MS = 60_000L
 private const val LONGEST_WAIT_MS = 24 * 3_600_000L
 private const val LONGEST_WAIT_AFTER_FAILURE_MS = 15 * 60_000L
+private const val SENT_TOGETHER_MS = 1_000L
 private val HANDED_OVER = setOf(DeliveryStatus.SENDING, DeliveryStatus.SENT, DeliveryStatus.FAILED)
 
 /**
  * Google Messages doesn't always send our own id back with a message. Then the placeholder is found by what it says, or the
  * message would show twice. [placeholders] are the unsent ones of the same chat. [message] must be new to us.
+ * A photo with a caption comes back as two messages, and there the caption is the one that is matched.
  */
 fun findPlaceholder(message: Message, placeholders: List<Message>): Message? {
     if (message.isIncoming || message.isSystem || message.isUnsent) return null
+    fun isSameContent(own: Message) = own.text.trim() == message.text.trim() && own.attachments.isEmpty() == message.attachments.isEmpty()
     return placeholders.filter { own ->
         val waited = message.sentAt - own.sentAt
         val limit = if (own.status == DeliveryStatus.FAILED) LONGEST_WAIT_AFTER_FAILURE_MS else LONGEST_WAIT_MS
         own.isUnsent && own.status in HANDED_OVER && waited in -CLOCK_SLACK_MS..limit &&
             // The phone's own copy can only belong to what this app sent through the phone itself.
             (!message.isImported || own.isSentByPhone) &&
-            own.text.trim() == message.text.trim() && own.attachments.isEmpty() == message.attachments.isEmpty()
-    }.minByOrNull { abs(message.sentAt - it.sentAt) }
+            (isSameContent(own) && !mayBelongToCaption(message, own, placeholders) || own.text.trim() == message.text.trim() && message.isCaptionOf(own.attachments))
+    }.minWithOrNull(compareBy<Message> { !isSameContent(it) }.thenBy { abs(message.sentAt - it.sentAt) })
 }
+
+/** Of several photos sent at once only the first has the caption. Until that caption is here, a photo could be the first one or [own]. */
+private fun mayBelongToCaption(message: Message, own: Message, placeholders: List<Message>): Boolean =
+    message.isRcs && message.text.isBlank() && message.attachments.isNotEmpty() &&
+        placeholders.any { it.text.isNotBlank() && it.attachments.isNotEmpty() && own.sentAt - it.sentAt in 1..SENT_TOGETHER_MS }
 
 /** Google makes two RCS messages out of a photo with a caption. This is the one with the caption. [ownFiles] were sent with it. */
 fun Message.isCaptionOf(ownFiles: List<Attachment>): Boolean = isRcs && !isImported && !isUnsent && text.isNotBlank() && attachments.isEmpty() && ownFiles.isNotEmpty()

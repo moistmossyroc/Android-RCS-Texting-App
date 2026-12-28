@@ -75,6 +75,18 @@ class SendRoutingTest {
         assertEquals("same text twice: the nearest", "tmp_b", findPlaceholder(message("77", at = 1_009_000), listOf(own, message("tmp_b", at = 1_008_000)))?.id)
     }
 
+    @Test fun findsThePhotoThatCameBackAsTwoMessages() {
+        val photo = message("tmp_a", files = 1)
+        assertEquals("the caption", "tmp_a", findPlaceholder(message("77", at = 1_005_800), listOf(photo))?.id)
+        assertNull("the photo waits for its caption", findPlaceholder(message("78", text = "", at = 1_005_800, files = 1), listOf(photo)))
+        assertEquals("the photo, once the caption was here", "tmp_a", findPlaceholder(message("78", text = "", files = 1), listOf(photo.copy(text = "")))?.id)
+        assertEquals("a text that says the same goes first", "tmp_b", findPlaceholder(message("77"), listOf(photo, message("tmp_b", at = 1_009_000)))?.id)
+        assertNull("only RCS is split", findPlaceholder(message("77").copy(isRcs = false), listOf(photo)))
+        val second = message("tmp_b", text = "", at = 1_000_001, files = 1)
+        assertNull("could be the first or the second", findPlaceholder(message("78", text = "", files = 1), listOf(photo, second)))
+        assertEquals("sent later by itself", "tmp_b", findPlaceholder(message("78", text = "", at = 1_060_000, files = 1), listOf(photo, second.copy(sentAt = 1_050_000)))?.id)
+    }
+
     @Test fun leavesOtherMessagesAlone() {
         val own = message("tmp_a")
         assertNull(findPlaceholder(message("77", "other"), listOf(own)))

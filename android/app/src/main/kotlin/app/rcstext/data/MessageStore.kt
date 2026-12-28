@@ -369,26 +369,30 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
         db.rawQuery("SELECT * FROM messages WHERE conversation_id = ? AND id LIKE 'tmp_%'", arrayOf(conversationId)).readAll { it.toMessage() }
             .map { it.copy(attachments = attachments(db, it.id)) }
 
-    /** Takes away placeholders that stayed behind next to the message they stood for. */
-    fun removeDoublePlaceholders(): Int {
+    /** Takes away placeholders that stayed behind next to the message they stood for. Returns how many, and passes on the files this replaced. */
+    fun removeDoublePlaceholders(onReplaced: (paths: List<String>) -> Unit): Int {
         var removed = 0
+        val replaced = ArrayList<String>()
         inTransaction { db ->
-            removed = db.rawQuery("SELECT DISTINCT conversation_id FROM messages WHERE id LIKE 'tmp_%'", null).readAll { it.getString(0) }.sumOf { removeDoublePlaceholders(db, it) }
+            removed = db.rawQuery("SELECT DISTINCT conversation_id FROM messages WHERE id LIKE 'tmp_%'", null).readAll { it.getString(0) }.sumOf { removeDoublePlaceholders(db, it, replaced) }
         }
+        onReplaced(replaced)
         return removed
     }
 
-    private fun removeDoublePlaceholders(db: SQLiteDatabase, chat: String): Int {
+    private fun removeDoublePlaceholders(db: SQLiteDatabase, chat: String, replaced: MutableList<String>): Int {
         val used = HashSet<String>()
-        placeholders(db, chat).forEach { own ->
+        placeholders(db, chat).sortedBy { it.sentAt }.forEach { own ->
             val real = db.rawQuery(
                 "SELECT * FROM messages WHERE conversation_id = ? AND is_incoming = 0 AND id NOT LIKE 'tmp_%' AND NOT $HAS_ORIGINAL AND sent_at BETWEEN ? AND ? ORDER BY ABS(sent_at - ?)",
                 arrayOf(chat, "${own.sentAt - TWIN_BEFORE_MS}", "${own.sentAt + TWIN_AFTER_MS}", "${own.sentAt}"),
             ).readAll { it.toMessage() }.map { it.copy(attachments = attachments(db, it.id)) }.firstOrNull { findPlaceholder(it, listOf(own)) != null && it.id !in used }
             if (real != null) {
                 used += real.id
-                moveAttachments(db, from = own.id, to = real.id)
-                deleteRows(db, own.id)
+                if (real.isCaptionOf(own.attachments)) replaced += settleCaption(db, real, own.id) else {
+                    moveAttachments(db, from = own.id, to = real.id)
+                    deleteRows(db, own.id)
+                }
             }
         }
         return used.size
@@ -566,14 +570,7 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
             if (message.isImported && message.localId.isNotEmpty() && message.status == DeliveryStatus.NOT_SENT) return@forEach
             val storedSim = simOf(db, message.id).takeIf { it != 0 } ?: simOf(db, message.localId)
             if (message.localId.isNotEmpty() && message.isCaptionOf(attachments(db, message.localId))) {
-                // The placeholder stays for the photo, which Google sends as a message of its own.
-                db.execSQL("UPDATE messages SET text = '' WHERE id = ?", arrayOf(message.localId))
-                moveNotes(db, from = message.localId, to = message.id)
-                photoOfCaption(db, message)?.let { photo -> // it came first
-                    db.delete("attachments", "message_id = ?", arrayOf(photo))
-                    moveAttachments(db, from = message.localId, to = photo)
-                    deleteRows(db, message.localId)
-                }
+                settleCaption(db, message, message.localId)
             } else if (message.localId.isNotEmpty() && message.localId != message.id) {
                 // The file we sent is already here, so it moves along instead of being downloaded.
                 db.execSQL("UPDATE OR IGNORE attachments SET message_id = ? WHERE message_id = ?", arrayOf(message.id, message.localId))
@@ -590,6 +587,24 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
             saveAttachments(db, message)
             if (message.replyToId.isNotEmpty()) db.execSQL("INSERT OR REPLACE INTO replies VALUES(?, ?)", arrayOf(message.id, message.replyToId))
         }
+    }
+
+    /**
+     * [caption] is here as a message of its own, so the placeholder it was sent as is only for the photo from now on, and goes
+     * when Google's message for the photo is here too. Returns the files that our original took the place of.
+     */
+    private fun settleCaption(db: SQLiteDatabase, caption: Message, placeholderId: String): List<String> {
+        db.execSQL("UPDATE messages SET text = '' WHERE id = ?", arrayOf(placeholderId))
+        db.delete("file_texts", "message_id = ?", arrayOf(placeholderId)) // what the photo says doesn't belong to the caption
+        moveNotes(db, from = placeholderId, to = caption.id)
+        val photo = photoOfCaption(db, caption) ?: return emptyList()
+        val copies = attachments(db, photo)
+        db.delete("attachments", "message_id = ?", arrayOf(photo))
+        moveAttachments(db, from = placeholderId, to = photo)
+        // The phone's source keeps it from being imported again.
+        copies.firstOrNull { !it.isFromGoogle }?.let { db.execSQL("UPDATE attachments SET source = ? WHERE message_id = ? AND position = ?", arrayOf<Any>(it.source, photo, it.position)) }
+        deleteRows(db, placeholderId)
+        return copies.map { it.path }.filter { it.isNotEmpty() }
     }
 
     /** Google's message for the photo that [caption] was sent with, unless that one has its original already. */
