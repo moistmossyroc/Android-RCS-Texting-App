@@ -24,7 +24,7 @@ CREATE TABLE conversations(id TEXT PRIMARY KEY, name TEXT, is_group INTEGER, is_
 CREATE TABLE messages(id TEXT PRIMARY KEY, conversation_id TEXT, sent_at INTEGER, text TEXT, sender_name TEXT, is_incoming INTEGER, is_system INTEGER, is_rcs INTEGER, status TEXT, reactions TEXT DEFAULT '');
 CREATE TABLE chat_options(conversation_id TEXT PRIMARY KEY, is_pinned INTEGER DEFAULT 0, is_blocked INTEGER DEFAULT 0, custom_name TEXT DEFAULT '');
 CREATE TABLE chat_extras(conversation_id TEXT PRIMARY KEY, is_private INTEGER DEFAULT 0);
-CREATE TABLE attachments(message_id TEXT, position INTEGER, mime TEXT, name TEXT, size INTEGER, path TEXT);
+CREATE TABLE attachments(message_id TEXT NOT NULL, position INTEGER NOT NULL, mime TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, source TEXT NOT NULL, media_key TEXT NOT NULL, path TEXT NOT NULL DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, retry_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(message_id, position));
 CREATE TABLE file_texts(message_id TEXT, position INTEGER, text TEXT);
 CREATE TABLE replies(id TEXT PRIMARY KEY, reply_to TEXT);`
 
@@ -175,7 +175,7 @@ func TestBackupAndRestore(t *testing.T) {
 	computer, phone := startComputer(t)
 	phone.pairWith(computer)
 	full := messagesZip(t, chat("1", "Ann / Bo?"), message("a", "1", "<b>hi</b>", 1700000000000), message("b", "1", "later", 1700000001000),
-		message("c", "1", "a year on", 1732000000000), "INSERT INTO attachments VALUES('b',0,'image/jpeg','',5,'b_0.jpg')", "INSERT INTO replies VALUES('b','a')",
+		message("c", "1", "a year on", 1732000000000), "INSERT INTO attachments(message_id, position, mime, name, size, source, media_key, path) VALUES('b',0,'image/jpeg','',5,'gm:b','','b_0.jpg')", "INSERT INTO replies VALUES('b','a')",
 		chat("2", "Secret"), message("s", "2", "locked away", 1700000000000), "INSERT INTO chat_extras VALUES('2',1)")
 	if status, answer := phone.send("PUT", "/messages?date=2026-12-25", full); status != 200 {
 		t.Fatalf("messages: %d %s", status, answer)

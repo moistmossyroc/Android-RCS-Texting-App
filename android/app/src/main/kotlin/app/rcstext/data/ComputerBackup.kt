@@ -2,6 +2,7 @@ package app.rcstext.data
 
 import android.content.Context
 import app.rcstext.utils.EventLog
+import app.rcstext.utils.isOnLocalNetwork
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -11,7 +12,7 @@ import java.time.LocalDate
 /** Stored by name. */
 enum class ComputerResult(val problem: String) {
     DONE(""), STOPPED(""),
-    NOT_FOUND("Can't reach the computer. Is it on, with MMR Messages running, and on the same network?"),
+    NOT_FOUND("Can't reach the computer. Is it on, with MMR Messages running, and can this phone reach it?"),
     NOT_PAIRED("The computer doesn't know this phone any more. Connect it again."),
     FOLDER_AWAY("The computer can't reach its backup folder. Is that drive connected?"),
     FULL("The drive with the backup is full."),
@@ -33,20 +34,33 @@ private val TRY_AGAIN_AFTER_MS = longArrayOf(2_000, 8_000, 20_000, 40_000)
 
 /** With `adb reverse tcp:47820 tcp:47820` on the computer. Without it, this fails at once. */
 private const val OVER_THE_CABLE = "127.0.0.1"
+private const val HELLO_MS = 15_000
 
-private class OpenComputer(val link: ComputerLink, val sizes: Map<String, Long>)
-
-/** Over the cable, where it was last, then wherever it answers now. Null when it is nowhere. Refusals come out as [RefusedException]. */
-private fun reach(computer: HomeComputer): OpenComputer? {
+/**
+ * Over the cable, at home where it was last, wherever it answers there now, or through the tunnel from outside. Null when it is
+ * nowhere. Refusals come out as [RefusedException].
+ */
+internal fun reachComputer(context: Context, computer: HomeComputer): ComputerLink? {
     val tried = HashSet<Pair<String, Int>>()
-    fun attempt(address: String, port: Int): OpenComputer? {
+    fun attempt(address: String, port: Int): ComputerLink? {
         if (!tried.add(address to port)) return null
         val link = ComputerLink(address, port, computer.fingerprint, computer.token)
-        return try { OpenComputer(link, link.get("/files", ::readSizes)) } catch (refused: RefusedException) { throw refused } catch (_: IOException) { null }
+        return try { link.also { it.get("/hello", HELLO_MS) { answer -> answer.readBytes() } } } catch (refused: RefusedException) { throw refused } catch (_: IOException) { null }
     }
-    return attempt(OVER_THE_CABLE, computer.port) ?: computer.addresses.take(1).firstNotNullOfOrNull { attempt(it, computer.port) }
+    fun fromOutside() = ComputerDoor.to(computer)?.let { attempt(ComputerDoor.LOOPBACK, it.port) }
+    attempt(OVER_THE_CABLE, computer.port)?.let { return it }
+    if (!isOnLocalNetwork(context)) fromOutside()?.let { return it }
+    return computer.addresses.take(1).firstNotNullOfOrNull { attempt(it, computer.port) }
         ?: findComputers().firstNotNullOfOrNull { attempt(it.address, it.port) }
+        ?: fromOutside()
         ?: computer.addresses.drop(1).firstNotNullOfOrNull { attempt(it, computer.port) }
+}
+
+/** For the user who just typed the address. Slow, not for the main thread. */
+fun isReachableFromOutside(computer: HomeComputer): Boolean {
+    val door = ComputerDoor.to(computer) ?: return false
+    ComputerLink(ComputerDoor.LOOPBACK, door.port, computer.fingerprint, computer.token).get("/hello", HELLO_MS) { it.readBytes() }
+    return true
 }
 
 /**
@@ -54,15 +68,15 @@ private fun reach(computer: HomeComputer): OpenComputer? {
  * Can be stopped at any time, the next run goes on from there.
  */
 fun writeToComputer(context: Context, store: MessageStore, computer: HomeComputer, shouldStop: () -> Boolean, onProgress: (done: Int, total: Int) -> Unit): ComputerResult = runCatching {
-    val open = reach(computer) ?: return@runCatching ComputerResult.NOT_FOUND
+    var link = reachComputer(context, computer) ?: return@runCatching ComputerResult.NOT_FOUND
+    val sizes = link.get("/files", read = ::readSizes)
     val zipped = File(context.cacheDir, "computer-messages.zip")
     val files = try {
-        zipMessages(context, zipped, store::copyToSync).also { open.link.put("/messages?date=${LocalDate.now()}", zipped) }
+        zipMessages(context, zipped, store::copyToSync).also { link.put("/messages?date=${LocalDate.now()}", zipped) }
     } finally { zipped.delete() }.map { File(mediaFolder(context), it) }.filter { it.isFile }
-    val missing = files.filter { open.sizes[it.name] != it.length() }
+    val missing = files.filter { sizes[it.name] != it.length() }
     val alreadyThere = files.size - missing.size
     onProgress(alreadyThere, files.size)
-    var link = open.link
     /** Wi-Fi drops now and then, so one broken connection doesn't end it. False when it should stop. */
     fun send(file: File, path: String): Boolean {
         for (tries in 0..TRY_AGAIN_AFTER_MS.size) {
@@ -72,7 +86,7 @@ fun writeToComputer(context: Context, store: MessageStore, computer: HomeCompute
             }
             Thread.sleep(TRY_AGAIN_AFTER_MS[tries])
             if (shouldStop()) return false
-            reach(computer)?.let { link = it.link }
+            reachComputer(context, computer)?.let { link = it }
         }
         return true
     }
@@ -91,12 +105,13 @@ fun readFromComputer(context: Context, store: MessageStore, computer: HomeComput
     val files = RestoredFiles(mediaFolder(context), onProgress)
     val zipped = File(context.cacheDir, "computer-messages.zip")
     return runCatching {
-        val open = checkNotNull(reach(computer)) { "the computer isn't there" }
-        open.link.get("/messages") { input -> zipped.outputStream().use { input.copyTo(it) } }
+        val link = checkNotNull(reachComputer(context, computer)) { "the computer isn't there" }
+        val sizes = link.get("/files", read = ::readSizes)
+        link.get("/messages") { input -> zipped.outputStream().use { input.copyTo(it) } }
         val database = checkNotNull(unpackMessages(context) { zipped.inputStream() }) { "no messages in it" }
         val problem = runCatching {
-            open.sizes.forEach { (name, size) ->
-                if (File(mediaFolder(context), File(name).name).length() != size) open.link.get("/media?name=${inPath(name)}") { files.add(name, it) }
+            sizes.forEach { (name, size) ->
+                if (File(mediaFolder(context), File(name).name).length() != size) link.get("/media?name=${inPath(name)}") { files.add(name, it) }
             }
         }.onFailure { EventLog.addError("getting files from the computer", it) }.exceptionOrNull()
         RestoreResult(files.finish(store, database), isComplete = problem == null)

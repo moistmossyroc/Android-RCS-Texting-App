@@ -30,6 +30,12 @@ type Computer struct {
 	isShrunk     bool // the last copy had far fewer messages, so the readable pages were left alone
 	progress     Progress
 	problem      string
+	copyID       int64 // another one each time another copy is shown
+	changes      int   // grows with everything the window should show
+	openLines    int
+	lineSeenAt   time.Time
+
+	replies *Replies
 }
 
 // Progress is what the window shows while the phone sends.
@@ -41,7 +47,7 @@ type Progress struct {
 }
 
 func newComputer(config *Config, dataDir string) *Computer {
-	return &Computer{config: config, dataDir: dataDir}
+	return &Computer{config: config, dataDir: dataDir, replies: newReplies()}
 }
 
 func (c *Computer) folder() Folder { return Folder{c.config.read().Folder} }
@@ -54,7 +60,7 @@ func (c *Computer) setProblem(problem string) {
 
 // showNewest opens the last copy in the folder. Quiet when there is none yet.
 func (c *Computer) showNewest() {
-	old, _ := filepath.Glob(filepath.Join(c.dataDir, "view-*.db"))
+	old, _ := filepath.Glob(filepath.Join(c.dataDir, "view-*.db*"))
 	for _, path := range old {
 		os.Remove(path)
 	}
@@ -93,7 +99,10 @@ func (c *Computer) show(archive *Archive, count int) {
 	c.reading.Unlock()
 	c.mutex.Lock()
 	c.messageCount = count
+	c.copyID = time.Now().UnixNano() / 1000 // as a number every JSON reader can hold
+	c.changes++
 	c.mutex.Unlock()
+	c.replies.wakeAll() // the phone adds what this copy doesn't have yet
 }
 
 // withArchive keeps the copy open while [use] reads it. Does nothing when there is none.
@@ -132,13 +141,24 @@ func (c *Computer) listen(address string) error {
 	} else {
 		log.Printf("the phone can't find this computer by itself: %v", err)
 	}
-	server := &http.Server{Handler: c.phoneRoutes(), TLSConfig: security, ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 2 * time.Minute, ErrorLog: log.New(io.Discard, "", 0)}
+	server := newPhoneServer(c.phoneRoutes())
+	server.TLSConfig = security
 	return server.ServeTLS(listener, "", "")
 }
 
 func (c *Computer) phoneRoutes() http.Handler {
 	routes := http.NewServeMux()
 	routes.HandleFunc("POST /pair", c.pair)
+	routes.Handle("/", c.pairedRoutes())
+	return routes
+}
+
+// pairedRoutes is also what can be reached from outside. Pairing isn't part of it.
+func (c *Computer) pairedRoutes() http.Handler {
+	routes := http.NewServeMux()
+	routes.HandleFunc("GET /hello", c.fromPairedPhone(func(http.ResponseWriter, *http.Request) {}))
+	routes.HandleFunc("GET /line", c.fromPairedPhone(c.waitForReplies))
+	routes.HandleFunc("POST /news", c.fromPairedPhone(c.takeNews))
 	routes.HandleFunc("GET /files", c.fromPhone(c.sendSizes))
 	routes.HandleFunc("PUT /media", c.fromPhone(c.takeMedia))
 	routes.HandleFunc("GET /media", c.fromPhone(c.giveMedia))
@@ -148,7 +168,7 @@ func (c *Computer) phoneRoutes() http.Handler {
 	return routes
 }
 
-func (c *Computer) fromPhone(next http.HandlerFunc) http.HandlerFunc {
+func (c *Computer) fromPairedPhone(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		phone := c.config.read().Phone
 		given := hashOf([]byte(r.Header.Get("X-Token")))
@@ -156,13 +176,20 @@ func (c *Computer) fromPhone(next http.HandlerFunc) http.HandlerFunc {
 			http.Error(w, "not paired", http.StatusUnauthorized)
 			return
 		}
+		next(w, r)
+	}
+}
+
+// fromPhone is for everything that needs the backup folder.
+func (c *Computer) fromPhone(next http.HandlerFunc) http.HandlerFunc {
+	return c.fromPairedPhone(func(w http.ResponseWriter, r *http.Request) {
 		if err := c.folder().check(); err != nil {
 			c.setProblem("The backup folder can't be reached. Is the drive connected?")
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
 		}
 		next(w, r)
-	}
+	})
 }
 
 func (c *Computer) pair(w http.ResponseWriter, r *http.Request) {
@@ -216,14 +243,20 @@ func (c *Computer) takeMedia(w http.ResponseWriter, r *http.Request) {
 	}
 	done, _ := strconv.Atoi(r.URL.Query().Get("done"))
 	total, _ := strconv.Atoi(r.URL.Query().Get("total"))
-	c.mutex.Lock()
-	c.progress = Progress{Done: done, Total: total, SeenAt: time.Now()}
-	c.mutex.Unlock()
+	if total > 0 { // not for the ones that come right with a message
+		c.mutex.Lock()
+		c.progress = Progress{Done: done, Total: total, SeenAt: time.Now()}
+		c.mutex.Unlock()
+	}
 	if !c.hasRoom(w, r.ContentLength) {
 		return
 	}
 	if err := c.folder().saveMedia(r.URL.Query().Get("name"), givingUp(w, r.Body), r.ContentLength); err != nil {
 		c.fail(w, "saving a file", err)
+		return
+	}
+	if total == 0 {
+		c.noteChange()
 	}
 }
 

@@ -86,6 +86,9 @@ func (c *Computer) windowRoutes() http.Handler {
 	routes.HandleFunc("POST /api/pair", func(w http.ResponseWriter, _ *http.Request) { c.pairing.start(time.Now()); sendJSON(w, c.state()) })
 	routes.HandleFunc("POST /api/stop-pairing", func(w http.ResponseWriter, _ *http.Request) { c.pairing.stop(); sendJSON(w, c.state()) })
 	routes.HandleFunc("POST /api/unpair", c.change(func(string) error { return c.config.change(func(s *settings) { s.Phone = nil }) }))
+	routes.HandleFunc("POST /api/reply", c.writeReply)
+	routes.HandleFunc("POST /api/reply-again", c.change(c.retryReply))
+	routes.HandleFunc("POST /api/reply-remove", c.change(func(id string) error { c.replies.remove(id); return nil }))
 	routes.HandleFunc("POST /api/pick-folder", c.change(func(string) error { return c.pickFolder() }))
 	routes.HandleFunc("POST /api/open-folder", c.change(func(string) error { openFolder(c.folder().path); return nil }))
 	routes.HandleFunc("POST /api/startup", c.change(func(value string) error { return setStartsWithWindows(value == "on") }))
@@ -136,13 +139,17 @@ type windowState struct {
 	Progress       Progress `json:"progress"`
 	Problem        string   `json:"problem"`
 	StartsByItself bool     `json:"startsByItself"`
+	Changes        int      `json:"changes"`
+	IsPhoneHere    bool     `json:"isPhoneHere"`
+	HadPhone       bool     `json:"hadPhone"` // replying was used since the program started
+	Replies        []Reply  `json:"replies"`
 }
 
 func (c *Computer) state() windowState {
 	now := c.config.read()
 	state := windowState{
 		Computer: computerName(), Addresses: ownAddresses(), Folder: now.Folder, IsFolderThere: c.folder().check() == nil,
-		Code: c.pairing.open(time.Now()), StartsByItself: startsWithWindows(),
+		Code: c.pairing.open(time.Now()), StartsByItself: startsWithWindows(), Replies: c.replies.all(time.Now()),
 	}
 	if state.IsFolderThere {
 		state.FreeBytes, _ = freeSpace(now.Folder)
@@ -157,6 +164,9 @@ func (c *Computer) state() windowState {
 	defer c.mutex.RUnlock()
 	state.Messages, state.Problem = c.messageCount, c.problem
 	state.Progress = c.progress
+	state.Changes = c.changes
+	state.HadPhone = !c.lineSeenAt.IsZero()
+	state.IsPhoneHere = c.openLines > 0 || time.Since(c.lineSeenAt) < lineGoneAfter
 	state.Progress.IsPaused = time.Since(c.progress.SeenAt) > time.Minute
 	return state
 }

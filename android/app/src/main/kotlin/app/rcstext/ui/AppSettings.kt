@@ -28,7 +28,7 @@ import app.rcstext.utils.minutesNow
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val ONLY_HERE = setOf("backup_folder", "last_backup", "last_folder_backup", "folder_backup_failed", "home_computer", "last_computer_backup", "computer_backup_result", "sms_refusal_shown", "default_sim", "delete_codes_since")
+private val ONLY_HERE = setOf("backup_folder", "last_backup", "last_folder_backup", "folder_backup_failed", "home_computer", "last_computer_backup", "computer_backup_result", "replies_from_computer", "sms_refusal_shown", "default_sim", "delete_codes_since")
 
 private val STARTER_TEMPLATES = listOf("On my way", "Can't talk right now, I'll text you later", "I'll call you back soon")
 
@@ -287,6 +287,9 @@ class AppSettings(context: Context) {
     var homeComputer: HomeComputer?
         get() = stored.getString("home_computer", null)?.let(HomeComputer::decode)
         set(value) = stored.edit().putString("home_computer", value?.encode()).remove("computer_backup_result").apply()
+    var repliesFromComputer: Boolean
+        get() = stored.getBoolean("replies_from_computer", false)
+        set(value) = stored.edit().putBoolean("replies_from_computer", value).apply()
     val lastComputerBackupAt: Long get() = stored.getLong("last_computer_backup", 0)
     val lastComputerResult: ComputerResult? get() = stored.getString("computer_backup_result", null)?.let { name -> ComputerResult.entries.firstOrNull { it.name == name } }
     fun noteComputerBackup(result: ComputerResult) = stored.edit().apply {

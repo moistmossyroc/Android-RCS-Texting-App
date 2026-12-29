@@ -28,4 +28,13 @@ What the phone hides is hidden here: locked and blocked chats, trash. Locked and
 chats and messages, and the trash, never leave the phone (`MessageStore.copyToSync`).
 
 ## Next
-Replying from the PC: the phone has to do the sending, so it needs a way to be woken.
+Photos and new chats from the PC. Tailscale Funnel as another way in: `tailscale funnel --tcp` or `--https` to port 47822.
+
+## Replying, and from anywhere
+- The phone does the sending. `ComputerLineService` keeps one request open (`GET /line`, held up to 4 minutes, so no polling).
+- `replies.go`: what was written here until the phone confirms it. The phone stores the reply's id in the same transaction as
+  the message (`computer_replies`), so an answer that got lost never sends twice. After 10 minutes nothing goes out any more.
+- `live.go`, `ComputerNews.kt`: the phone tells what changed as rows of its own tables. They only go into the view, never into the backups.
+- `outside.go`, `ComputerDoor.kt`: a tunnel leads to 127.0.0.1:47822. The phone opens a WebSocket at `/door`, and our own TLS and
+  token run inside it, so the tunnel sees only encrypted bytes. Strangers get 404, and pairing isn't possible from there.
+- Between WebSocket and web server there has to be a pipe: the server cancels reads, which would end the WebSocket.

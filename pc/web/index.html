@@ -20,6 +20,10 @@
 <main>
   <header class="bar"><h2 id="chatName"></h2></header>
   <section id="thread"></section>
+  <div id="composer" hidden>
+    <textarea id="reply" rows="1" maxlength="5000" aria-label="Message"></textarea>
+    <button id="send" type="button" title="Send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M3 20.500V14l8-2-8-2V3.500L22 12z"/></svg></button>
+  </div>
   <section id="backup" hidden></section>
 </main>
 <div id="viewer" hidden></div>

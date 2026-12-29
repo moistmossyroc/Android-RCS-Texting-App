@@ -48,9 +48,10 @@ class MessageNotifier(private val context: Context) {
         // Up to 0.21 the channel had no '#' in its id, and no vibration.
         if (channelOf(CHANNEL)?.id?.contains('#') != true) applyAlertSettings(null)
         showQuickCompose()
-        manager.createNotificationChannel(
+        manager.createNotificationChannels(listOf(
             NotificationChannel(SILENT_CHANNEL, "Silent", NotificationManager.IMPORTANCE_LOW),
-        )
+            NotificationChannel(COMPUTER_CHANNEL, "Home computer", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) },
+        ))
     }
 
     /** False when this is only Google updating a notification we already handled. */
@@ -120,6 +121,10 @@ class MessageNotifier(private val context: Context) {
     fun computerProgress(done: Int, total: Int): Notification = Notification.Builder(context, SILENT_CHANNEL).setSmallIcon(R.drawable.ic_sync)
         .setContentTitle("Backing up to your computer").setContentText(if (total == 0) "Connecting" else "%,d of %,d files".format(done, total))
         .setProgress(total, done, total == 0).setOngoing(true).setOnlyAlertOnce(true)
+        .setContentIntent(PendingIntent.getActivity(context, BACKUP_ID, Intent(context, BackupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)).build()
+    /** Android wants one for as long as the line is open. */
+    fun computerLine(isConnected: Boolean): Notification = Notification.Builder(context, COMPUTER_CHANNEL).setSmallIcon(if (isConnected) R.drawable.ic_sync else R.drawable.ic_sync_off)
+        .setContentTitle(if (isConnected) "Connected to your computer" else "Waiting for your computer").setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
         .setContentIntent(PendingIntent.getActivity(context, BACKUP_ID, Intent(context, BackupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)).build()
     fun showComputerProblem(text: String) = showBackupProblem("Home computer backup didn't work", text)
     fun showBackupProblem(title: String = "Daily backup didn't work", text: String = "Check that the folder is still there and has room.") {
@@ -426,6 +431,7 @@ class MessageNotifier(private val context: Context) {
         const val CHANNEL = "messages"
         const val CHAT_CHANNEL = "chat_"
         const val SILENT_CHANNEL = "unknown_silent"
+        const val COMPUTER_CHANNEL = "home_computer"
         const val URGENT = "urgent"
         const val URGENT_ALWAYS = "urgent_always"
         val URGENT_VIBRATION = longArrayOf(0, 500, 200, 500, 200, 800)

@@ -14,12 +14,15 @@ import app.rcstext.data.FolderBackupResult
 import app.rcstext.data.FoundComputer
 import app.rcstext.data.HomeComputer
 import app.rcstext.data.RestoreResult
+import app.rcstext.data.OutsideAddress
 import app.rcstext.data.findComputers
+import app.rcstext.data.isReachableFromOutside
 import app.rcstext.data.hasRestoredLook
 import app.rcstext.data.pairWith
 import app.rcstext.data.useRestoredLook
 import app.rcstext.notify.BackupJob
 import app.rcstext.notify.ComputerBackupJob
+import app.rcstext.notify.ComputerLineService
 import app.rcstext.utils.EventLog
 import app.rcstext.utils.fullTime
 import app.rcstext.utils.tidyCode
@@ -33,6 +36,7 @@ import kotlin.concurrent.thread
 class BackupActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var computerStatus: TextView // next to its buttons, the other one is far down
+    private lateinit var outsideLine: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,13 +73,13 @@ class BackupActivity : Activity() {
 
     private fun showComputer(page: SettingsPage) {
         val computer = app.settings.homeComputer
-        computerStatus = if (computer == null) page.row("Connect a Computer", summary = "Your own PC keeps a copy of all messages, photos and files, up to date each day on Wi-Fi. It goes straight to your PC, encrypted, with no cloud in between. Start MMR Messages on the PC first.") {
+        computerStatus = if (computer == null) page.row("Connect a Computer", summary = "Your own PC keeps a copy of all messages, photos and files, up to date each day. It goes straight to your PC, encrypted, with no cloud in between. Start MMR Messages on the PC first.") {
             if (isBusy) showToast("Still working") else findComputer()
         } else page.row(computer.name, summary = computerLine()) {
             if (isBusy) return@row showToast("Still working")
             showActions(computer.name, listOf(
                 BarAction(R.drawable.ic_sync, "Connect again") { findComputer() },
-                BarAction(R.drawable.ic_close, "Disconnect") { app.settings.homeComputer = null; ComputerBackupJob.schedule(this); app.notifier.hideBackupProblem(); recreate() },
+                BarAction(R.drawable.ic_close, "Disconnect") { app.settings.homeComputer = null; ComputerLineService.update(this); ComputerBackupJob.schedule(this); app.notifier.hideBackupProblem(); recreate() },
             ))
         }
         if (computer == null) return
@@ -84,6 +88,32 @@ class BackupActivity : Activity() {
         }
         page.row("Restore from It", summary = "Adds what is missing here. Nothing on this phone is replaced or removed.") {
             if (claim()) restore(computerStatus) { app.repository.readFromComputer(computer, it) } else showToast("Still working")
+        }
+        outsideLine = page.row("Reach It from Anywhere", summary = outsideText(computer)) {
+            askText("Address of the tunnel", app.settings.homeComputer?.outside.orEmpty()) { typed -> useOutside(typed.trim()) }
+        }
+        page.switch("Reply from the Computer", app.settings.repliesFromComputer, "Write in the chats on your computer, and this phone sends it. New messages show there right away. Uses a little battery, and Android shows a silent notification.") {
+            app.settings.repliesFromComputer = it
+            ComputerLineService.update(this)
+        }
+    }
+
+    private fun outsideText(computer: HomeComputer) = computer.outside.ifEmpty {
+        "Off, only at home. With the address of a tunnel to your computer, everything here also works on mobile data. The tunnel can't read any of it."
+    }
+
+    private fun useOutside(address: String) {
+        if (address.isNotEmpty() && OutsideAddress.of(address) == null) return showToast("That isn't an address, like messages.example.com")
+        val computer = app.settings.homeComputer?.copy(outside = address) ?: return
+        app.settings.homeComputer = computer
+        outsideLine.text = outsideText(computer)
+        ComputerBackupJob.schedule(this)
+        ComputerLineService.update(this)
+        if (address.isEmpty()) return
+        showToast("Trying it")
+        thread {
+            val isThere = runCatching { isReachableFromOutside(computer) }.onFailure { EventLog.addError("trying the tunnel", it) }.getOrDefault(false)
+            runOnUiThread { if (!isDestroyed) showToast(if (isThere) "It works" else "Your computer doesn't answer there yet") }
         }
     }
 
@@ -114,8 +144,9 @@ class BackupActivity : Activity() {
         work("Connecting", computerStatus) {
             val result = runCatching { pairWith(found, code, Build.MODEL) }.onFailure { EventLog.addError("connecting to the computer", it) }.getOrNull()
             result?.computer?.let { computer ->
-                app.settings.homeComputer = computer
+                app.settings.homeComputer = computer.copy(outside = app.settings.homeComputer?.outside.orEmpty())
                 ComputerBackupJob.schedule(this)
+                ComputerLineService.update(this)
                 runOnUiThread { if (!isDestroyed) recreate() }
             }
             when {

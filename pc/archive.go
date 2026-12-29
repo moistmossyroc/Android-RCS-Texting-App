@@ -73,14 +73,14 @@ type Message struct {
 
 func (m Message) Time() time.Time { return time.UnixMilli(m.SentAt) }
 
-// Archive reads one copy of the phone's messages. It never writes.
+// Archive is one copy of the phone's messages. What is new on the phone is added to it, but never to the backups.
 type Archive struct {
 	db   *sql.DB
 	path string
 }
 
 func openArchive(path string) (*Archive, int, error) {
-	address := url.URL{Scheme: "file", Path: "/" + filepath.ToSlash(path), RawQuery: "mode=ro&immutable=1"}
+	address := url.URL{Scheme: "file", Path: "/" + filepath.ToSlash(path), RawQuery: "mode=rw&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(OFF)"}
 	db, err := sql.Open("sqlite", address.String())
 	if err != nil {
 		return nil, 0, err
@@ -95,7 +95,9 @@ func openArchive(path string) (*Archive, int, error) {
 
 func (a *Archive) close() {
 	a.db.Close()
-	os.Remove(a.path)
+	for _, ending := range []string{"", "-wal", "-shm"} {
+		os.Remove(a.path + ending)
+	}
 }
 
 func (a *Archive) chats() ([]Chat, error) {

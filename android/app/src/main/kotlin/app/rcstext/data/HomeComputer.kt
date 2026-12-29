@@ -35,13 +35,13 @@ private const val ANSWER_MS = 120_000 // the computer reads all messages before 
 /** A computer that answered on this network. Not trusted yet. */
 data class FoundComputer(val name: String, val address: String, val port: Int = PORT)
 
-/** The computer this phone is connected to. [token] opens it, and [fingerprint] is how we know it is the same one. */
-data class HomeComputer(val name: String, val addresses: List<String>, val port: Int, val fingerprint: String, val token: String) {
-    fun encode(): String = JSONObject().put("name", name).put("addresses", JSONArray(addresses)).put("port", port).put("fingerprint", fingerprint).put("token", token).toString()
+/** The computer this phone is connected to. [token] opens it, and [fingerprint] is how we know it is the same one. [outside] is where it is from anywhere. */
+data class HomeComputer(val name: String, val addresses: List<String>, val port: Int, val fingerprint: String, val token: String, val outside: String = "") {
+    fun encode(): String = JSONObject().put("name", name).put("addresses", JSONArray(addresses)).put("port", port).put("fingerprint", fingerprint).put("token", token).put("outside", outside).toString()
 
     companion object {
         fun decode(text: String): HomeComputer = JSONObject(text).run {
-            HomeComputer(getString("name"), getJSONArray("addresses").let { list -> List(list.length(), list::getString) }, getInt("port"), getString("fingerprint"), getString("token"))
+            HomeComputer(getString("name"), getJSONArray("addresses").let { list -> List(list.length(), list::getString) }, getInt("port"), getString("fingerprint"), getString("token"), optString("outside"))
         }
     }
 }
@@ -111,7 +111,7 @@ internal class ComputerLink(address: String, port: Int, fingerprint: String?, pr
         if (token.isNotEmpty()) setRequestProperty("X-Token", token)
     }
 
-    fun <T> get(path: String, read: (InputStream) -> T): T = open("GET", path).run { check(this); inputStream.use(read) }
+    fun <T> get(path: String, answerMs: Int = ANSWER_MS, read: (InputStream) -> T): T = open("GET", path).run { readTimeout = answerMs; check(this); inputStream.use(read) }
 
     fun put(path: String, file: File) = open("PUT", path).run {
         doOutput = true
@@ -121,7 +121,13 @@ internal class ComputerLink(address: String, port: Int, fingerprint: String?, pr
         inputStream.use { it.readBytes() }
     }
 
-    fun post(path: String) = open("POST", path).run { doOutput = true; setFixedLengthStreamingMode(0); outputStream.close(); check(this); inputStream.use { it.readBytes() } }
+    fun post(path: String, content: ByteArray = ByteArray(0)): String = open("POST", path).run {
+        doOutput = true
+        setFixedLengthStreamingMode(content.size)
+        outputStream.use { it.write(content) }
+        check(this)
+        inputStream.use { it.readBytes().decodeToString() }
+    }
 
     private fun check(connection: HttpsURLConnection) {
         val status = connection.responseCode

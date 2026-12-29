@@ -15,7 +15,7 @@ import app.rcstext.utils.EventLog
 import kotlin.concurrent.thread
 
 /**
- * Brings the copy on the home computer up to date: once a day on Wi-Fi, or right when the user asks. The second kind may run
+ * Brings the copy on the home computer up to date: once a day, on Wi-Fi unless the computer can be reached from anywhere, or right when the user asks. The second kind may run
  * for hours with the app closed, and shows a notification meanwhile.
  */
 class ComputerBackupJob : JobService() {
@@ -94,10 +94,12 @@ class ComputerBackupJob : JobService() {
         fun schedule(context: Context) {
             val scheduler = context.getSystemService(JobScheduler::class.java)
             if (context.app.settings.homeComputer == null) { scheduler.cancel(NOW); return scheduler.cancel(DAILY) }
-            if (scheduler.getPendingJob(DAILY)?.isRequireCharging == false) return // before 0.39 it waited for the charger too
+            val network = if (context.app.settings.homeComputer?.outside.isNullOrEmpty()) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_NOT_ROAMING
+            @Suppress("DEPRECATION") // still says what was asked for
+            if (scheduler.getPendingJob(DAILY)?.let { !it.isRequireCharging && it.networkType == network } == true) return // before 0.39 it waited for the charger too
             scheduler.schedule(
                 builder(context, DAILY).setPeriodic(4 * 3_600_000L).setRequiresBatteryNotLow(true)
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED).setPersisted(true).build(),
+                    .setRequiredNetworkType(network).setPersisted(true).build(),
             )
         }
 

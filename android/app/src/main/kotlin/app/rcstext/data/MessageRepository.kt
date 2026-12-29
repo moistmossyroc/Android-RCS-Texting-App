@@ -700,8 +700,26 @@ class MessageRepository(private val context: Context, private val notifier: Mess
      */
     fun send(
         conversationId: String, text: String, files: List<Attachment> = emptyList(), sendAt: Long = 0, simId: Int = 0, isExact: Boolean = false, replyToId: String = "",
-    ) = worker.execute {
-        if (conversationId == Conversation.NOTES_ID) return@execute saveNote(text, files)
+    ) = worker.execute { sendNow(conversationId, text, files, sendAt, simId, isExact, replyToId, store::saveMessages) }
+
+    /** [store], only for what the home computer shows. */
+    val storeForComputer: MessageStore get() = store
+
+    /** Something written on the home computer. False when it can't go out from here. Waits until it is safely in the chat. */
+    fun sendForComputer(reply: ComputerReply): Boolean = worker.submit<Boolean> {
+        if (store.hasTakenReply(reply.id)) return@submit true // the computer didn't hear that we had it
+        val chat = store.conversation(reply.conversationId)
+        if (chat == null || chat.isReadOnly || reply.ageMs > COMPUTER_REPLY_LIMIT_MS || store.isPrivate(chat.id) || store.isBlocked(chat.id)) return@submit false
+        if (chat.id == Conversation.NOTES_ID) { store.saveReply(reply.id, emptyList()); saveNote(reply.text, emptyList()) }
+        else sendNow(chat.id, reply.text) { store.saveReply(reply.id, it) }
+        true
+    }.get()
+
+    private fun sendNow(
+        conversationId: String, text: String, files: List<Attachment> = emptyList(), sendAt: Long = 0, simId: Int = 0, isExact: Boolean = false, replyToId: String = "",
+        save: (List<Message>) -> Unit,
+    ) {
+        if (conversationId == Conversation.NOTES_ID) return saveNote(text, files)
         val chat = store.conversation(conversationId)
         val settings = context.app.settings
         val isRcs = chat?.isRcs == true && !settings.sendWay(conversationId).isNeverRcs
@@ -721,7 +739,7 @@ class MessageRepository(private val context: Context, private val notifier: Mess
                 attachments = listOfNotNull(file?.copy(messageId = localId, position = 0)), replyToId = if (index == 0 && isRcs) replyToId else "",
             )
         }
-        store.saveMessages(messages)
+        save(messages)
         notifyListeners()
         if (isLater) waitForNextScheduled() else startSending()
     }
@@ -1264,6 +1282,7 @@ class MessageRepository(private val context: Context, private val notifier: Mess
     private companion object {
         val NOT_CONNECTED = setOf(ConnectionState.IDLE, ConnectionState.UNPAIRED, ConnectionState.ERROR)
         const val NEW_PICTURES = 40
+        const val COMPUTER_REPLY_LIMIT_MS = 10 * 60_000L // the computer says "not sent" by then
         const val PHOTOS_CHECKED = "split_photos_checked"
         const val SPACES_CHECKED = "spaces_checked"
         const val LAST_CHECK = "last_check_at"

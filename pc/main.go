@@ -18,14 +18,15 @@ func main() {
 	dataDir := flag.String("data", filepath.Join(home, "MMR Messages PC"), "where this program keeps its own settings")
 	isHidden := flag.Bool("background", false, "start without opening the window")
 	receiveAt := flag.String("listen", fmt.Sprintf(":%d", receivePort), "where the phone connects")
+	outsideAt := flag.String("outside", fmt.Sprintf("127.0.0.1:%d", outsidePort), "where a tunnel on this computer brings the phone in from outside")
 	flag.Parse()
-	if err := run(*dataDir, *receiveAt, *isHidden); err != nil {
+	if err := run(*dataDir, *receiveAt, *outsideAt, *isHidden); err != nil {
 		log.Print(err)
 		os.Exit(1)
 	}
 }
 
-func run(dataDir, receiveAt string, isHidden bool) error {
+func run(dataDir, receiveAt, outsideAt string, isHidden bool) error {
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return err
 	}
@@ -58,6 +59,7 @@ func run(dataDir, receiveAt string, isHidden bool) error {
 		return err
 	}
 	go computer.receive(receiveAt)
+	go computer.receiveFromOutside(outsideAt)
 	if !isHidden {
 		go openWindow(address)
 	}

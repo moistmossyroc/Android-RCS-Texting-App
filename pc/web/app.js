@@ -8,6 +8,16 @@ let oldest = null; // where the next older messages start, null when all are sho
 let isLoading = false;
 let shownState = '';
 let messageCount = -1;
+let shown = []; // the messages of the open chat that are loaded, oldest first
+let isAtNewest = true;
+let changes = -1;
+let replies = [];
+let isPhoneHere = false;
+let canReply = false;
+let isSending = false;
+let isNearEnd = true;
+const drafts = new Map();
+const missingFiles = new Set(); // pictures that weren't on this computer yet when they were shown
 
 /** Text only ever goes in as text, so nothing in a message can act as part of this page. */
 function element(tag, options = {}, ...children) {
@@ -30,8 +40,12 @@ async function get(path) {
 
 async function post(path, body = '') {
   const response = await fetch(path, { method: 'POST', headers: { 'X-Window': '1' }, body });
-  if (!response.ok) return showNotice(await response.text());
+  if (!response.ok) {
+    showNotice(await response.text());
+    return false;
+  }
   showState(await response.json());
+  return true;
 }
 
 const dayOf = (time) => new Date(time).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
@@ -100,10 +114,15 @@ async function search() {
 // ---- One chat
 
 async function showChat(chat, target = null) {
+  if (openChat) drafts.set(openChat.id, byId('reply').value);
   openChat = chat;
+  shown = [];
+  isAtNewest = !target;
   byId('chatName').textContent = chat.name;
+  byId('reply').value = drafts.get(chat.id) ?? '';
   views.thread.replaceChildren();
   showView('thread');
+  showComposer();
   if (!byId('search').value.trim()) showChats();
   // A search result opens with it as the last message, so what came before it is in view.
   oldest = target ? { sentAt: target.sentAt, id: `${target.id}\uffff` } : { sentAt: '', id: '' };
@@ -111,34 +130,109 @@ async function showChat(chat, target = null) {
   if (target) {
     views.thread.lastElementChild?.classList.add('found');
     views.thread.append(element('p', { className: 'system' }, element('button', { className: 'quiet', onclick: () => showChat(chat) }, 'Go to the newest messages')));
-  }
+  } else byId('reply').focus();
   views.thread.scrollTop = views.thread.scrollHeight;
+  isNearEnd = true;
 }
+
+const pageBefore = (chat, sentAt, id) => get(`api/messages?chat=${encodeURIComponent(chat.id)}&before=${sentAt}&beforeId=${encodeURIComponent(id)}`);
 
 async function loadOlder() {
   if (isLoading || !oldest || !openChat) return;
+  const chat = openChat;
   isLoading = true;
   try {
-    const chat = openChat;
-    const messages = await get(`api/messages?chat=${encodeURIComponent(chat.id)}&before=${oldest.sentAt}&beforeId=${encodeURIComponent(oldest.id)}`);
+    const messages = await pageBefore(chat, oldest.sentAt, oldest.id);
     if (chat !== openChat) return;
     oldest = messages.length ? messages[0] : null;
-    const rows = [];
-    let day = '';
-    for (const message of messages) {
-      if (dayOf(message.sentAt) !== day) {
-        day = dayOf(message.sentAt);
-        rows.push(element('p', { className: 'day' }, day));
-      }
-      rows.push(messageRow(message, chat));
-    }
-    const thread = views.thread;
-    const fromEnd = thread.scrollHeight - thread.scrollTop;
-    if (thread.firstElementChild?.className === 'day' && thread.firstElementChild.textContent === day) thread.firstElementChild.remove();
-    thread.prepend(...rows);
-    thread.scrollTop = thread.scrollHeight - fromEnd;
+    shown = [...messages, ...shown];
+    drawThread(chat);
   } finally {
     isLoading = false;
+    if (chat !== openChat) await loadOlder(); // another chat was opened meanwhile
+  }
+}
+
+/** Something came in, went out or was deleted. Only the newest page is asked for again. */
+async function loadNewest() {
+  if (isLoading || !openChat || !isAtNewest || views.thread.hidden) return;
+  const chat = openChat;
+  isLoading = true;
+  try {
+    const messages = await pageBefore(chat, '', '');
+    if (chat !== openChat) return;
+    const isBefore = (one, other) => one.sentAt < other.sentAt || (one.sentAt === other.sentAt && one.id < other.id);
+    shown = [...(messages.length ? shown.filter((one) => isBefore(one, messages[0])) : []), ...messages];
+    drawThread(chat);
+  } finally {
+    isLoading = false;
+    if (chat !== openChat) await loadOlder();
+  }
+}
+
+/** Rows that didn't change stay as they are, so a video goes on playing and a selection stays. */
+function drawThread(chat) {
+  const thread = views.thread;
+  const fromEnd = thread.scrollHeight - thread.scrollTop;
+  const wasAtEnd = fromEnd - thread.clientHeight < 60;
+  const before = new Map([...thread.children].map((row) => [row.dataset.key, row]));
+  const rows = [];
+  const keep = (key, make) => {
+    const row = before.get(key) ?? make();
+    row.dataset.key = key;
+    rows.push(row);
+  };
+  let day = '';
+  for (const message of shown) {
+    if (dayOf(message.sentAt) !== day) {
+      day = dayOf(message.sentAt);
+      const name = day;
+      keep(`day ${name}`, () => element('p', { className: 'day' }, name));
+    }
+    keep(JSON.stringify([message, message.files.some((file) => file.path && missingFiles.has(file.path)) ? changes : 0]), () => messageRow(message, chat));
+  }
+  if (isAtNewest) for (const reply of replies.filter((one) => one.chatId === chat.id)) keep(`reply ${JSON.stringify(reply)} ${isPhoneHere}`, () => replyRow(reply));
+  const isSame = rows.length === thread.children.length && rows.every((row, index) => row === thread.children[index]);
+  if (isSame) return;
+  thread.replaceChildren(...rows);
+  thread.scrollTop = wasAtEnd ? thread.scrollHeight : thread.scrollHeight - fromEnd;
+}
+
+// ---- Replying
+
+function replyRow(reply) {
+  const state = reply.isFailed ? "Not sent, the phone didn't take it in time" : isPhoneHere ? 'Going to your phone' : 'Waiting for your phone';
+  return element('div', { className: reply.isFailed ? 'message failed' : 'message waiting' },
+    element('div', { className: 'bubble' }, reply.text),
+    element('small', {}, state),
+    reply.isFailed ? element('div', { className: 'buttons' },
+      button('Try again', () => post('api/reply-again', reply.id)), button('Remove', () => post('api/reply-remove', reply.id), 'quiet')) : null);
+}
+
+function showComposer() {
+  byId('composer').hidden = views.thread.hidden || !openChat || !canReply;
+  const field = byId('reply');
+  field.placeholder = isPhoneHere ? `Message ${openChat?.name ?? ''}` : "Your phone isn't connected right now";
+  field.style.height = 'auto';
+  field.style.height = `${Math.min(field.scrollHeight, 180)}px`;
+  byId('send').disabled = !field.value.trim();
+}
+
+async function sendReply() {
+  const field = byId('reply');
+  const text = field.value.trim();
+  if (!text || !openChat || isSending) return;
+  isSending = true;
+  try {
+    const wasSent = await post('api/reply', JSON.stringify({ chat: openChat.id, text }));
+    if (!wasSent) return;
+    if (field.value.trim() === text) field.value = '';
+    drafts.delete(openChat.id);
+    if (!isAtNewest) await showChat(openChat);
+    views.thread.scrollTop = views.thread.scrollHeight;
+  } finally {
+    isSending = false;
+    showComposer();
   }
 }
 
@@ -149,7 +243,8 @@ function fileView(file) {
   switch (file.mime.split('/')[0]) {
     case 'image': {
       const image = element('img', { src: source, alt: 'Photo', loading: 'lazy', onclick: () => openPicture(source) });
-      image.addEventListener('error', () => image.replaceWith(link())); // a kind of picture browsers can't show
+      image.addEventListener('error', () => { missingFiles.add(file.path); image.replaceWith(link()); }); // not here yet, or a kind browsers can't show
+      image.addEventListener('load', () => { missingFiles.delete(file.path); if (isAtNewest && isNearEnd) views.thread.scrollTop = views.thread.scrollHeight; });
       return image;
     }
     case 'video': return element('video', { src: source, controls: '', preload: 'metadata' });
@@ -181,6 +276,7 @@ function showBackup() {
   byId('search').value = '';
   byId('chatName').textContent = 'Backup';
   showView('backup');
+  showComposer();
   showChats();
 }
 
@@ -208,13 +304,13 @@ function phonePart(state) {
   }
   if (!state.phone) {
     return [element('h3', {}, '2. Connect your phone'),
-      element('p', {}, state.folder ? 'You type a code once. After that the phone sends what is new each day, on Wi-Fi.' : 'Pick a folder first.'),
+      element('p', {}, state.folder ? 'You type a code once. After that the phone sends what is new each day.' : 'Pick a folder first.'),
       element('div', { className: 'buttons' }, state.folder ? button('Show the code', () => post('api/pair')) : null)];
   }
   const { done, total, isPaused } = state.progress;
   return [element('h3', {}, state.phone),
     element('p', {}, state.lastBackupAt ? `Last backup ${exactOf(state.lastBackupAt)}. ${state.messages.toLocaleString()} messages.` : 'Connected. No complete backup yet.'),
-    ...(total ? [element('progress', { max: total, value: done }), element('p', {}, `${isPaused ? "Paused at" : "Receiving"} file ${done.toLocaleString()} of ${total.toLocaleString()}.${isPaused ? " It goes on when the phone is back on Wi-Fi." : ""}`)] : []),
+    ...(total ? [element('progress', { max: total, value: done }), element('p', {}, `${isPaused ? "Paused at" : "Receiving"} file ${done.toLocaleString()} of ${total.toLocaleString()}.${isPaused ? " It goes on when the phone is back." : ""}`)] : []),
     element('div', { className: 'buttons' }, button('Connect another phone', () => post('api/pair'), 'quiet'), button('Disconnect', () => post('api/unpair'), 'quiet'))];
 }
 
@@ -224,10 +320,24 @@ function showState(state) {
     messageCount = state.messages;
     loadChats().catch((error) => showNotice(error.message));
   }
-  const described = JSON.stringify(state);
+  const hasNews = state.changes !== changes;
+  const hasOtherReplies = JSON.stringify([state.replies, state.isPhoneHere]) !== JSON.stringify([replies, isPhoneHere]);
+  const isFirst = changes < 0;
+  ({ changes, replies, isPhoneHere } = state);
+  canReply = Boolean(state.phone) && state.hadPhone;
+  if (hasNews && !isFirst) {
+    loadChats().catch((error) => showNotice(error.message));
+    loadNewest().catch((error) => showNotice(error.message));
+  } else if (hasOtherReplies && openChat && !views.thread.hidden) drawThread(openChat);
+  showComposer();
+  const { changes: ignored, replies: alsoIgnored, ...backupState } = state;
+  const described = JSON.stringify(backupState);
   if (described === shownState) return; // keeps the focus and the selection
   shownState = described;
   views.backup.replaceChildren(element('div', {}, ...folderPart(state), ...phonePart(state),
+    ...(state.phone ? [element('h3', {}, 'Reply from here'),
+      element('p', {}, state.isPhoneHere ? 'Your phone is connected. What you write in a chat goes out from it.' : "Your phone isn't connected. On the phone: Settings > Backup > Reply from the Computer."),
+      element('p', {}, 'To use it away from home, a tunnel such as Cloudflare Tunnel has to lead to http://localhost:47822 on this computer.')] : []),
     element('h3', {}, 'Start with Windows'),
     element('p', {}, state.startsByItself ? 'On. It waits in the background, without a window.' : 'Off. Backups only work while this program runs.'),
     element('div', { className: 'buttons' }, button(state.startsByItself ? 'Turn off' : 'Turn on', () => post('api/startup', state.startsByItself ? 'off' : 'on'), state.startsByItself ? 'quiet' : '')),
@@ -246,7 +356,10 @@ async function refresh() {
 byId('openBackup').addEventListener('click', showBackup);
 byId('viewer').addEventListener('click', () => { byId('viewer').hidden = true; });
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape') byId('viewer').hidden = true; });
-views.thread.addEventListener('scroll', () => { if (views.thread.scrollTop < 600) loadOlder().catch((error) => showNotice(error.message)); });
+views.thread.addEventListener('scroll', () => {
+  isNearEnd = views.thread.scrollHeight - views.thread.scrollTop - views.thread.clientHeight < 60;
+  if (views.thread.scrollTop < 600) loadOlder().catch((error) => showNotice(error.message));
+});
 let searchTimer = 0;
 byId('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => search().catch((error) => showNotice(error.message)), 250); });
 
@@ -255,4 +368,12 @@ refresh().then(() => {
   if (!state.folder || !state.phone) showBackup();
   else views.thread.replaceChildren(element('p', { className: 'empty' }, 'Pick a chat'));
 });
-setInterval(refresh, 3000);
+setInterval(refresh, 1500);
+
+byId('reply').addEventListener('input', showComposer);
+byId('reply').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  sendReply();
+});
+byId('send').addEventListener('click', sendReply);

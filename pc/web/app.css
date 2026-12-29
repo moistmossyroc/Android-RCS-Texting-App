@@ -47,6 +47,14 @@ button.quiet { background: var(--card); color: var(--text); }
 blockquote { margin: 0 0 6px; padding: 4px 10px; border-left: 3px solid; border-radius: 6px; background: #8883; font-size: 13px; }
 .message img, .message video { display: block; max-width: min(72%, 380px); max-height: 440px; margin: 3px 0; border-radius: 14px; }
 .message img { cursor: zoom-in; }
+#composer { display: flex; flex: none; align-items: flex-end; gap: 10px; padding: 10px 16px 14px; }
+#reply { flex: 1; max-height: 180px; padding: 11px 18px; border: 0; border-radius: 22px; background: var(--card); color: var(--text); font: inherit; resize: none; }
+#send { flex: none; width: 44px; height: 44px; padding: 10px; border-radius: 50%; line-height: 0; }
+#send svg { width: 24px; height: 24px; fill: #fff; }
+#send:disabled { background: var(--card); cursor: default; filter: none; }
+#send:disabled svg { fill: var(--dim); }
+.waiting .bubble { opacity: .6; }
+.failed .bubble { background: var(--bad); color: #fff; }
 .empty { margin: 18vh auto 0; max-width: 380px; color: var(--dim); text-align: center; }
 #backup { flex: 1; overflow-y: auto; padding: 8px 28px 40px; }
 #backup > div { max-width: 640px; }

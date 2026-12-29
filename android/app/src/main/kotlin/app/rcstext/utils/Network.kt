@@ -15,6 +15,14 @@ fun isOffline(context: Context): Boolean {
         .none { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }
 }
 
+/** Whether the home network can be right here: Wi-Fi or a cable, not mobile data. */
+@Suppress("DEPRECATION")
+fun isOnLocalNetwork(context: Context): Boolean {
+    val manager = context.getSystemService(ConnectivityManager::class.java)
+    return manager.allNetworks.mapNotNull(manager::getNetworkCapabilities)
+        .any { it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || it.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) }
+}
+
 /** Wi-Fi IPv4 address, or "" when there is no Wi-Fi. */
 @Suppress("DEPRECATION")
 fun wifiAddress(context: Context): String {

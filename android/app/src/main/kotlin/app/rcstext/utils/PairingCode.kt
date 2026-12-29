@@ -20,6 +20,12 @@ fun pairingProof(code: String, side: String, fingerprint: String): String {
     return hexOf(mac.doFinal("$side:$fingerprint".toByteArray()))
 }
 
+/** What the computer's way in from outside asks for. Whoever runs the tunnel sees it, but it isn't the token. Has to match `doorKey` in pc/outside.go. */
+fun doorKey(token: String): String {
+    val tokenHash = hexOf(MessageDigest.getInstance("SHA-256").digest(token.toByteArray()))
+    return hexOf(Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(tokenHash.toByteArray(), "HmacSHA256")) }.doFinal("door".toByteArray()))
+}
+
 fun fingerprintOf(certificate: ByteArray): String = hexOf(MessageDigest.getInstance("SHA-256").digest(certificate))
 
 private fun hexOf(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }

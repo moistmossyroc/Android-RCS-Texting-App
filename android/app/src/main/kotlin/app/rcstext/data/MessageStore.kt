@@ -123,6 +123,8 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
         db.execSQL("CREATE TABLE IF NOT EXISTS pins(id TEXT PRIMARY KEY, pinned_at INTEGER NOT NULL, until INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS replies(id TEXT PRIMARY KEY, reply_to TEXT NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS chat_folders(conversation_id TEXT NOT NULL, folder TEXT NOT NULL, PRIMARY KEY(conversation_id, folder))")
+        // What was written on the home computer and already went into a chat here, so it never goes out twice.
+        db.execSQL("CREATE TABLE IF NOT EXISTS computer_replies(id TEXT PRIMARY KEY, taken_at INTEGER NOT NULL)")
         // A text or file that was deleted out of a message lies in the trash as a message of its own.
         db.execSQL("CREATE TABLE IF NOT EXISTS trash_parts(id TEXT PRIMARY KEY, message_id TEXT NOT NULL, position INTEGER NOT NULL)")
     }
@@ -606,6 +608,17 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
         deleteRows(db, placeholderId)
         return copies.map { it.path }.filter { it.isNotEmpty() }
     }
+
+    /** Saves [messages] together with a note that [replyId] was taken, or neither. */
+    fun saveReply(replyId: String, messages: List<Message>) = inTransaction { db ->
+        db.execSQL("DELETE FROM computer_replies WHERE taken_at < ?", arrayOf(System.currentTimeMillis() - 30 * 86_400_000L))
+        db.execSQL("INSERT INTO computer_replies VALUES(?, ?)", arrayOf<Any>(replyId, System.currentTimeMillis()))
+        saveMessages(messages)
+    }
+
+    fun hasTakenReply(replyId: String): Boolean = readableDatabase.rawQuery("SELECT 1 FROM computer_replies WHERE id = ?", arrayOf(replyId)).use { it.count > 0 }
+
+    fun isBlocked(conversationId: String): Boolean = readableDatabase.rawQuery("$BLOCKED_CHATS AND conversation_id = ?", arrayOf(conversationId)).use { it.count > 0 }
 
     /** Google's message for the photo that [caption] was sent with, unless that one has its original already. */
     private fun photoOfCaption(db: SQLiteDatabase, caption: Message): String? = db.rawQuery(
@@ -1589,7 +1602,7 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
         status = DeliveryStatus.valueOf(getString(8)), reactions = Reaction.decode(getString(9)), simId = getInt(10),
     )
 
-    private companion object {
+    companion object {
         /** Backups only fit the version they were made with, so think twice before raising it. */
         const val VERSION = 6
         /** As the time of the next try: the user deleted this file. */
