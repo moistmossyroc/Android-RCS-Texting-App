@@ -111,7 +111,7 @@ participant, so `findOwnNumbers` learns both and they are left out. `EventLog` a
 ## Build
 `local.properties` (not committed) needs `sdk.dir` and `go.exe`. JDK 17. Then:
 `./gradlew :app:testDebugUnitTest :app:assembleRelease`
-Gradle builds the Go bridge itself. Builds are signed with `../test.keystore`.
+Gradle builds the Go bridge itself. Builds are signed with `../test.keystore`, or with the debug key when that is missing.
 
 ## Not done yet
 The PC app is on hold until the Textra features are in and tested. Improvements on Textra also wait for that.
@@ -343,5 +343,5 @@ user-initiated transfer, which Android lets run with the app closed. Since 0.39 
 `ONLY_HERE`, so it never gets into a backup. The user is told when the computer wasn't reached for three days.
 
 ## Source control
-Local git only, started at 0.32. `.gitignore` keeps `test.keystore`, `session.json`, databases and APKs out. Without that key no update installs over
-the app, so keep a second copy of it somewhere else.
+On GitHub, public, as is and without support (see `../README.md`). `.gitignore` keeps `test.keystore`, `session.json`, databases and APKs out.
+Keep names, numbers and anything else about the user out of code, docs and commit messages.
