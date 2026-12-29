@@ -41,8 +41,8 @@ android {
         applicationId = "app.rcstext"
         minSdk = 33
         targetSdk = 36
-        versionCode = 62
-        versionName = "0.43"
+        versionCode = 63
+        versionName = "0.44"
         ndk { abiFilters += "arm64-v8a" }
     }
     signingConfigs {

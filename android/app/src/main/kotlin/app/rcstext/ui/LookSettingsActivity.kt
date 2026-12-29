@@ -34,6 +34,7 @@ class LookSettingsActivity : Activity() {
                 addView(label("And the smaller print", 13, shown.dimText))
             } }) { settings.backgroundColor = it }
         }
+        page.switch("Layered Tiles", settings.layersTiles, "Chats, settings and menus lie on tiles a step above your screen color.") { settings.layersTiles = it; recreate() }
         page.switch("Fade Bars into the Screen", settings.fadesBars, "Your color at the top, with a second tone at an angle, runs out into the background.") { settings.fadesBars = it; recreate() }
         page.choice("Gradient", GradientLevel.entries, settings.gradientLevel, { it.label }, "How far the tones in the bars and round buttons are apart.") { settings.gradientLevel = it }
         page.choice("Contact Circles", AvatarStyle.entries, settings.avatarStyle, { it.label }, "A contact with a color of its own keeps it.") { settings.avatarStyle = it }

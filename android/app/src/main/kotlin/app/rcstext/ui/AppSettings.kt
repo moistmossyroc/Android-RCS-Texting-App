@@ -22,6 +22,8 @@ import app.rcstext.utils.SendWay
 import app.rcstext.utils.SkinTone
 import app.rcstext.utils.colorFor
 import app.rcstext.utils.mixColors
+import app.rcstext.utils.TileLayers
+import app.rcstext.utils.tileLayers
 import app.rcstext.utils.readableTextColor
 import app.rcstext.utils.isNight
 import app.rcstext.utils.minutesNow
@@ -333,6 +335,11 @@ class AppSettings private constructor(context: Context, file: String) {
         get() = stored.getBoolean("fade_bars", true)
         set(value) { stored.edit().putBoolean("fade_bars", value).apply(); barsFade = value }
     init { if (file == IN_USE) barsFade = fadesBars }
+    /** Chats, settings and menus lie on tiles a step above the screen color, see TileLayers.kt. */
+    var layersTiles: Boolean
+        get() = stored.getBoolean("layered_tiles", true)
+        set(value) = stored.edit().putBoolean("layered_tiles", value).apply()
+    private fun Palette.layered(): Palette = if (layersTiles) tileLayers(background).let { copy(surface = it.raised, tiles = it) } else this
     /** Used with AvatarStyle.OWN. */
     var avatarOwnColor: Int
         get() = stored.getInt("avatar_own_color", 0).takeIf { it != 0 } ?: accentColor
@@ -402,7 +409,7 @@ class AppSettings private constructor(context: Context, file: String) {
         get() = stored.getInt("night_end", 7 * 60)
         set(value) = stored.edit().putInt("night_end", value).apply()
 
-    fun paletteOf(theme: LookTheme): Palette = paletteOn(if (theme.background == 0) BLACK else theme.background, theme.accent).copy(highlight = theme.highlight)
+    fun paletteOf(theme: LookTheme): Palette = paletteOn(if (theme.background == 0) BLACK else theme.background, theme.accent).copy(highlight = theme.highlight).layered()
 
     private fun paletteOn(background: Int, accent: Int): Palette {
         if (background == BLACK) return Palette(accent, BLACK, 0xFF1C1C1C.toInt(), 0xFFF2F2F2.toInt(), 0xFF9A9A9A.toInt(), false)
@@ -636,7 +643,7 @@ class AppSettings private constructor(context: Context, file: String) {
     }
 
     fun palette(configuration: Configuration): Palette =
-        if (backgroundColor == 0) palette(configuration, darkMode) else paletteOn(backgroundColor, accentColor).copy(highlight = highlightColor, ownButton = buttonColor)
+        if (backgroundColor == 0) palette(configuration, darkMode) else paletteOn(backgroundColor, accentColor).copy(highlight = highlightColor, ownButton = buttonColor).layered()
 
     fun palette(configuration: Configuration, mode: DarkMode): Palette {
         val systemIsDark = configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
@@ -646,7 +653,7 @@ class AppSettings private constructor(context: Context, file: String) {
                 Palette(accentColor, 0xFF17191C.toInt(), 0xFF2A2D31.toInt(), 0xFFF2F2F2.toInt(), 0xFFA0A4A8.toInt(), false)
             else -> Palette(accentColor, 0xFFFFFFFF.toInt(), 0xFFECEEF0.toInt(), 0xFF1A1A1A.toInt(), 0xFF6A6E73.toInt(), true)
         }
-        return palette.copy(highlight = highlightColor, ownButton = buttonColor)
+        return palette.copy(highlight = highlightColor, ownButton = buttonColor).layered()
     }
 
     /** Received messages carry the chat's color and sent ones are grey, unless chosen otherwise. */
@@ -699,6 +706,8 @@ data class Palette(
     val highlight: Int = accent,
     /** The user's color for [button], or 0. */
     val ownButton: Int = 0,
+    /** Null when the user has tiles off. */
+    val tiles: TileLayers? = null,
 ) {
     val onAccent: Int get() = readableTextColor(accent)
     /** Icons in menus and lists of actions. White or black unless the user picked a color, and always clear to see. */

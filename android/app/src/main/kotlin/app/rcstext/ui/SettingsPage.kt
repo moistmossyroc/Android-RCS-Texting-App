@@ -5,6 +5,7 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.res.ColorStateList
+import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
 import android.view.View
@@ -30,9 +31,11 @@ class SettingsPage(private val activity: Activity, private val pageTitle: String
     private val settings = activity.app.settings
     private val palette = settings.palette(activity.resources.configuration)
     private val rows = activity.column()
+    /** Where rows go: straight onto the page, or onto the tile of their section. */
+    private var group = rows
     private val byTitle = HashMap<String, View>()
 
-    fun add(view: View) = rows.addView(view, LinearLayout.LayoutParams(MATCH, WRAP))
+    fun add(view: View) = group.addView(view, LinearLayout.LayoutParams(MATCH, WRAP))
 
     /** A round button on the lower edge of what was added last. It takes no room of its own. */
     fun addOnEdge(button: View) = with(activity) {
@@ -43,16 +46,23 @@ class SettingsPage(private val activity: Activity, private val pageTitle: String
     }
 
     fun section(name: String, hasLine: Boolean = true) = with(activity) {
-        if (rows.childCount > 0 && hasLine) {
+        if (rows.childCount > 0 && hasLine && palette.tiles == null) {
             rows.addView(View(this).apply { setBackgroundColor(palette.surface) }, LinearLayout.LayoutParams(MATCH, dp(1)).apply { topMargin = dp(8) })
         }
-        rows.addView(label(name, 15, palette.highlight).apply { setPadding(dp(16), dp(16), dp(16), dp(8)) })
+        rows.addView(label(name, 15, palette.highlight).apply { setPadding(dp(if (palette.tiles == null) 16 else 26), dp(16), dp(16), dp(8)) })
+        startTile()
+    }
+
+    private fun startTile() = with(activity) {
+        group = column().apply { background = groupTile(palette) ?: return; clipToOutline = true }
+        rows.addView(group, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(10), 0, dp(10), dp(4)) })
     }
 
     /** Returns the hint's view, for hints that are filled in later. */
     fun row(title: String, value: String = "", summary: String = "", atEnd: View? = null, onHold: (() -> Unit)? = null, onClick: (() -> Unit)? = null): TextView = with(activity) {
         val hint = label(summary, 14, palette.dimText).apply { visibility = if (summary.isEmpty()) View.GONE else View.VISIBLE }
-        rows.addView(row().apply {
+        if (group === rows) startTile() // rows without a title above them
+        group.addView(row().apply {
             minimumHeight = dp(56)
             setPadding(dp(16), dp(10), dp(16), dp(10))
             addView(column().apply { addView(label(title, 17, palette.text)); addView(hint) }, stretch())
@@ -117,7 +127,8 @@ class SettingsPage(private val activity: Activity, private val pageTitle: String
 
     /** For someone who came from the search: scrolls to the row and lights it up for a moment. */
     private fun pointOut(row: View, scroll: ScrollView) = scroll.post {
-        scroll.scrollTo(0, (row.top - scroll.height / 3).coerceAtLeast(0))
+        val place = Rect().also { row.getDrawingRect(it); scroll.offsetDescendantRectToMyCoords(row, it) }
+        scroll.scrollTo(0, (place.top - scroll.height / 3).coerceAtLeast(0))
         val light = ColorDrawable(palette.accent)
         row.foreground = light
         ValueAnimator.ofInt(0, 110, 0, 110, 0).apply {

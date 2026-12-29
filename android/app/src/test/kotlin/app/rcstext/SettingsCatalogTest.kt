@@ -14,6 +14,8 @@ import app.rcstext.utils.describeLateness
 import app.rcstext.utils.fadingBarCss
 import app.rcstext.utils.readableTextColor
 import app.rcstext.utils.toColor
+import app.rcstext.utils.TileLayers
+import app.rcstext.utils.tileLayers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -68,6 +70,17 @@ class SettingsCatalogTest {
         assertTrue(describeLateness(Lateness(140, 2, 5_400_000)).contains("2 of them more than 5 minutes late. The slowest took 1 h 30 min."))
         assertEquals("1.5 mAh, kept the phone awake for 2 min, worked for 30 s, moved 9 B of data.", describeBattery(BatteryUse(1, 120_000, 30_000, 1.5, 9)) { "$it B" })
         assertEquals("#0a0b0c", cssColor(0xFF0A0B0C.toInt()))
+    }
+
+    @Test fun tilesStandOutOnAnyScreenColor() {
+        assertEquals(TileLayers(0xFF0C0D10.toInt(), 0xFF15171C.toInt(), 0xFF24272E.toInt()), tileLayers(0xFF000000.toInt()))
+        assertEquals(TileLayers(0xFFF2F4F7.toInt(), 0xFFE6E9F0.toInt(), 0xFFD5DAE3.toInt()), tileLayers(-1))
+        for (hue in 0 until 360 step 15) for (value in listOf(0.1f, 0.25f, 0.6f, 0.7f, 0.95f)) {
+            val background = toColor(Hsv(hue.toFloat(), 0.4f, value))
+            val layers = tileLayers(background)
+            assertEquals(4, setOf(background, layers.tile, layers.raised, layers.edge).size)
+            assertEquals(readableTextColor(background), readableTextColor(layers.raised))
+        }
     }
 
     @Test fun fadingBarsStayReadable() {

@@ -27,7 +27,8 @@ class ComputerLook(private val context: Context) {
         val tone = settings.skinTone
         return JSONObject()
             .put("isLight", palette.isLight).put("background", cssColor(palette.background))
-            .put("surface", cssColor(palette.surface)).put("line", cssColor(mixColors(palette.background, palette.text, 0.13f)))
+            .put("surface", cssColor(palette.surface)).put("line", cssColor(palette.tiles?.edge ?: mixColors(palette.background, palette.text, 0.13f)))
+            .put("tile", palette.tiles?.let { cssColor(it.tile) }.orEmpty())
             .put("text", cssColor(palette.text)).put("dim", cssColor(palette.dimText))
             .put("accent", cssColor(palette.accent)).put("onAccent", cssColor(palette.onAccent)).put("onBar", cssColor(palette.onAccent))
             .put("bar", if (barsFade) fadingBarCss(barTones(barColorNow(palette.accent), palette.background, gradientAmount), palette.background) else barColors(palette.accent).joinToString(", ", "linear-gradient(90deg, ", ")") { cssColor(it) })

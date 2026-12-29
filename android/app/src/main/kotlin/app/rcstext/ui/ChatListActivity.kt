@@ -93,7 +93,7 @@ class ChatListActivity : Activity(), MessageRepository.Listener, SwipeTarget {
             progressBackgroundTintList = ColorStateList.valueOf(palette.onAccent)
         }
         bridgeBanner = BridgeBanner(this)
-        SwipeRows(adapter, app.settings, palette.text, this).attachTo(list)
+        SwipeRows(adapter, app.settings, palette, this).attachTo(list)
         val content = column().apply {
             addView(bridgeBanner.view, LinearLayout.LayoutParams(MATCH, WRAP))
             addView(statusText)
@@ -462,9 +462,7 @@ private class ConversationAdapter(
         }
         val marks = List(4) { ImageView(this).apply { imageTintList = ColorStateList.valueOf(palette.dimText) } }
         val root = row().apply {
-            layoutParams = ViewGroup.LayoutParams(MATCH, dp(density.rowDp))
-            setPadding(dp(16), 0, dp(16), 0)
-            background = rippleRow(palette)
+            placeInList(palette, dp(density.rowDp))
             addView(avatar, LinearLayout.LayoutParams(dp(density.circleDp), dp(density.circleDp)))
             addView(column().apply {
                 setPadding(dp(16), 0, 0, 0)
@@ -488,7 +486,7 @@ private class ConversationAdapter(
         val conversation = getItem(position)
         val color = settings.avatarColor(conversation.id, conversation.name)
         val isSelected = conversation.id in selected
-        row.itemView.background = if (isSelected) ColorDrawable(palette.selectedColor()) else rippleRow(palette)
+        row.itemView.background = row.itemView.context.listRowBackground(palette, isSelected, isRaised = conversation.isUnread)
         avatars.show(row.avatar, conversation.name, color, contacts.find(conversation.addressKey).takeIf { !conversation.isGroup })
         if (isSelected) row.avatar.apply {
             tag = null // a picture still loading must not replace the tick

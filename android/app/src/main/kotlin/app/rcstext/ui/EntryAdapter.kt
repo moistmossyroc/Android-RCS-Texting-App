@@ -31,10 +31,9 @@ class EntryAdapter(private val palette: Palette, private val thumbnails: Thumbna
         val detail = label("", 13, palette.dimText).apply { maxLines = 2 }
         val picture = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = roundedShape(palette.surface, dp(8).toFloat()); clipToOutline = true }
         val root = row().apply {
-            layoutParams = ViewGroup.LayoutParams(MATCH, WRAP)
+            placeInList(palette, WRAP, paddingYDp = 8)
             minimumHeight = dp(64)
-            setPadding(dp(16), dp(8), dp(16), dp(8))
-            background = rippleRow(palette)
+            background = listRowBackground(palette)
             addView(avatar, LinearLayout.LayoutParams(dp(42), dp(42)))
             addView(column().apply { setPadding(dp(14), 0, 0, 0); addView(title); addView(detail) }, stretch())
             addView(picture, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(10) })

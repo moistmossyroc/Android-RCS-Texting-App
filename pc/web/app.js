@@ -412,7 +412,7 @@ function messageTools(message, chat) {
 
 // ---- The phone's look
 
-const colorNames = { background: '--back', surface: '--card', text: '--text', dim: '--dim', line: '--line', accent: '--accent', onAccent: '--on-accent', bar: '--bar', onBar: '--on-bar', radius: '--radius' };
+const colorNames = { background: '--back', surface: '--card', text: '--text', dim: '--dim', line: '--line', accent: '--accent', onAccent: '--on-accent', bar: '--bar', onBar: '--on-bar', radius: '--radius', tile: '--tile' };
 
 async function loadLook() {
   look = await get('api/look');
@@ -424,6 +424,7 @@ async function loadLook() {
   root.setProperty('color-scheme', look.background ? (look.isLight ? 'light' : 'dark') : 'light dark');
   const isLight = look.background ? look.isLight : matchMedia('(prefers-color-scheme: light)').matches;
   const hasWhiteText = (look.onBar ?? '#ffffff') === '#ffffff';
+  document.documentElement.classList.toggle('tiles', !!look.tile);
   document.documentElement.classList.toggle('soft', hasWhiteText !== isLight);
 }
 

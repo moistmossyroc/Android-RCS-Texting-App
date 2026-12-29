@@ -347,6 +347,11 @@ user-initiated transfer, which Android lets run with the app closed. Since 0.39 
   be readable on that color, the fade waits until below the text. `fadingBarCss` is the same for the computer: change both together.
 - `BarSpan` lets views below the bar (tall title, name row) share one fade with it, also while scrolling: `joinBar`. Off switch: Customize Look.
 
+## Layered tiles (0.44)
+- `tileLayers(background)` gives the tile, raised and edge colors for any screen color. `Palette.tiles` holds them, null when switched off, and `surface` is then the raised one.
+- `ui/Tiles.kt` draws them: `listRowBackground` and `placeInList` for lists, `groupTile` for a section in `SettingsPage`. Menus and dialogs use `panelBackground`.
+- The computer gets `tile`, `surface` and `line` from `ComputerLook` and sets the class `tiles`.
+
 ## Source control
 On GitHub, public, as is and without support (see `../README.md`). `.gitignore` keeps `test.keystore`, `session.json`, databases and APKs out.
 Keep names, numbers and anything else about the user out of code, docs and commit messages.

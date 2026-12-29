@@ -23,9 +23,9 @@ private fun Activity.menuRow(item: BarAction, palette: Palette, onClick: () -> U
     setOnClickListener { onClick() }
 }
 
-/** The surface menus and dialogs share: the screen's own color with a thin edge. */
+/** The surface menus and dialogs share: a tile, or the screen's own color, with a thin edge. */
 fun Activity.panelBackground(palette: Palette, radiusDp: Int) =
-    roundedShape(palette.background, dp(radiusDp).toFloat()).apply { setStroke(dp(1), 0x66808080) }
+    roundedShape(palette.tiles?.tile ?: palette.background, dp(radiusDp).toFloat()).apply { setStroke(dp(1), palette.tiles?.edge ?: 0x66808080) }
 
 /** The menu behind a \u22EE button. It grows out of the top right corner, where that button is. */
 fun Activity.showMenu(items: List<BarAction>) {

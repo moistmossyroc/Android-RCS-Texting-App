@@ -38,7 +38,7 @@ interface SwipeTarget {
  * pushing it back or touching anything else closes it.
  */
 class SwipeRows(
-    private val rows: RecyclerView.Adapter<*>, private val settings: AppSettings, private val lineColor: Int, private val target: SwipeTarget,
+    private val rows: RecyclerView.Adapter<*>, private val settings: AppSettings, private val palette: Palette, private val target: SwipeTarget,
 ) : RecyclerView.ItemDecoration(), RecyclerView.OnItemTouchListener {
     private enum class Touch { IGNORED, UNDECIDED, ON_OPEN_ROW, PULLING }
 
@@ -244,6 +244,7 @@ class SwipeRows(
         val offset = view.translationX
         val action = actionFor(offset)
         if (action.icon == 0) return
+        if (palette.tiles != null) return drawBehindTile(canvas, view, action)
         val top = view.top.toFloat()
         val bottom = view.bottom.toFloat()
         val start = if (offset > 0) view.left.toFloat() else view.right + offset
@@ -252,6 +253,31 @@ class SwipeRows(
         canvas.clipRect(start, top, end, bottom)
         fill.color = action.color
         canvas.drawRect(start, top, end, bottom, fill)
+        drawButton(canvas, view, action)
+        canvas.restore()
+        line.color = palette.text
+        line.alpha = minOf(LINE_ALPHA, abs(offset).toInt())
+        canvas.drawLine(view.left.toFloat(), top, view.right.toFloat(), top, line)
+        canvas.drawLine(view.left.toFloat(), bottom - 1, view.right.toFloat(), bottom - 1, line)
+    }
+
+    /** The whole place of the tile, which covers what isn't pulled free yet. */
+    private fun drawBehindTile(canvas: Canvas, view: View, action: SwipeAction) {
+        val radius = list.context.dp(TILE_RADIUS_DP).toFloat()
+        fill.color = action.color
+        fill.isAntiAlias = true
+        canvas.save()
+        // Never past the far side of the tile, where its own round corners would let the color through.
+        val middle = view.width / 2f
+        if (view.translationX > 0) canvas.clipRect(view.left.toFloat(), view.top.toFloat(), view.left + view.translationX + middle, view.bottom.toFloat())
+        else canvas.clipRect(view.right + view.translationX - middle, view.top.toFloat(), view.right.toFloat(), view.bottom.toFloat())
+        canvas.drawRoundRect(view.left.toFloat(), view.top.toFloat(), view.right.toFloat(), view.bottom.toFloat(), radius, radius, fill)
+        drawButton(canvas, view, action)
+        canvas.restore()
+    }
+
+    private fun drawButton(canvas: Canvas, view: View, action: SwipeAction) {
+        val offset = view.translationX
         val size = list.context.dp(26)
         val center = (if (offset > 0) view.left + buttonWidth / 2 else view.right - buttonWidth / 2).toInt()
         val middle = (view.top + view.bottom) / 2
@@ -265,11 +291,6 @@ class SwipeRows(
             text.color = readableTextColor(action.color)
             canvas.drawText(countText, view.left + buttonWidth, middle - (text.ascent() + text.descent()) / 2, text)
         }
-        canvas.restore()
-        line.color = lineColor
-        line.alpha = minOf(LINE_ALPHA, abs(offset).toInt())
-        canvas.drawLine(view.left.toFloat(), top, view.right.toFloat(), top, line)
-        canvas.drawLine(view.left.toFloat(), bottom - 1, view.right.toFloat(), bottom - 1, line)
     }
 
     private companion object { const val BUTTON_DP = 76; const val SLIDE_MS = 240L; const val LINE_ALPHA = 38 }
