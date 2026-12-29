@@ -20,6 +20,10 @@
 [hidden] { display: none !important; }
 /* One bar over both halves, so its light runs on across the window. */
 body::before { position: fixed; z-index: -1; inset: 0 0 auto; height: var(--bar-height); background: var(--bar); content: ''; }
+/* Where the bar's text also reads well on the screen color, the color runs on faintly behind the lists and thins out there. */
+.soft body::before { height: calc(var(--bar-height) * 2.3); opacity: .62; mask-image: linear-gradient(#000, #000b 30%, #0005 60%, #0001 85%, transparent); }
+.soft #thread { padding-top: 40px; mask-image: linear-gradient(transparent, #0006 14px, #000 40px); }
+.soft #chats { mask-image: linear-gradient(transparent, #000 8px); }
 body { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; height: 100vh; margin: 0; background: var(--back); color: var(--text); font: 15px/1.4 Roboto, "Segoe UI", sans-serif; }
 aside, main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 aside { background: linear-gradient(var(--line), var(--line)) right var(--bar-height) / 1px 100% no-repeat; }

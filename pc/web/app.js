@@ -422,6 +422,9 @@ async function loadLook() {
     else root.removeProperty(variable);
   }
   root.setProperty('color-scheme', look.background ? (look.isLight ? 'light' : 'dark') : 'light dark');
+  const isLight = look.background ? look.isLight : matchMedia('(prefers-color-scheme: light)').matches;
+  const hasWhiteText = (look.onBar ?? '#ffffff') === '#ffffff';
+  document.documentElement.classList.toggle('soft', hasWhiteText !== isLight);
 }
 
 function colorThread(chat) {
