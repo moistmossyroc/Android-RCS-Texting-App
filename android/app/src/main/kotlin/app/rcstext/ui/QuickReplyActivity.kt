@@ -90,7 +90,7 @@ class QuickReplyActivity : Activity(), MessageRepository.Listener, MessageTaps {
     }
 
     private fun header(): View = row().apply {
-        background = barGradient(palette.accent)
+        background = barBackground(palette.accent, palette.background)
         setPadding(dp(14), 0, dp(4), 0)
         avatar = label("", 14, palette.onAccent).apply { gravity = Gravity.CENTER }
         name = label("", 17, palette.onAccent, singleLine = true)

@@ -6,9 +6,14 @@ import app.rcstext.ui.SettingsPlace
 import app.rcstext.ui.findSettings
 import app.rcstext.utils.BatteryUse
 import app.rcstext.utils.Lateness
+import app.rcstext.utils.Hsv
+import app.rcstext.utils.barTones
 import app.rcstext.utils.cssColor
 import app.rcstext.utils.describeBattery
 import app.rcstext.utils.describeLateness
+import app.rcstext.utils.fadingBarCss
+import app.rcstext.utils.readableTextColor
+import app.rcstext.utils.toColor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -63,5 +68,17 @@ class SettingsCatalogTest {
         assertTrue(describeLateness(Lateness(140, 2, 5_400_000)).contains("2 of them more than 5 minutes late. The slowest took 1 h 30 min."))
         assertEquals("1.5 mAh, kept the phone awake for 2 min, worked for 30 s, moved 9 B of data.", describeBattery(BatteryUse(1, 120_000, 30_000, 1.5, 9)) { "$it B" })
         assertEquals("#0a0b0c", cssColor(0xFF0A0B0C.toInt()))
+    }
+
+    @Test fun fadingBarsStayReadable() {
+        for (hue in 0 until 360 step 5) for (value in listOf(0.3f, 0.6f, 0.9f)) for (amount in listOf(0f, 1f, 2.4f)) {
+            val color = toColor(Hsv(hue.toFloat(), 0.85f, value))
+            val tones = barTones(color, 0xFF000000.toInt(), amount)
+            listOf(tones.corner, tones.main, tones.glow).forEach { assertEquals(readableTextColor(color), readableTextColor(it)) }
+            if (amount == 0f) assertEquals(listOf(color, color), listOf(tones.corner, tones.glow))
+            // Dark text on a bar that runs out into black must not end up on black.
+            assertEquals(readableTextColor(color) == -1, tones.fadeFrom < 0.5f)
+        }
+        assertTrue(fadingBarCss(barTones(0xFF1976D2.toInt(), 0xFF000000.toInt()), 0xFF000000.toInt()).startsWith("linear-gradient(color-mix(in srgb, #000000 0%, transparent) 30%"))
     }
 }

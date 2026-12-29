@@ -40,7 +40,7 @@ class ThemesActivity : Activity() {
         background = roundedShape(look.background, dp(14).toFloat()).apply { setStroke(dp(if (isCurrent) 3 else 1), if (isCurrent) currentPalette().highlight else 0x66808080) }
         clipToOutline = true
         contentDescription = theme.name + if (isCurrent) ", in use" else ""
-        addView(label(theme.name, 15, look.onAccent, singleLine = true).apply { background = barGradient(look.accent); setPadding(dp(12), dp(9), dp(12), dp(9)) }, LinearLayout.LayoutParams(MATCH, WRAP))
+        addView(label(theme.name, 15, look.onAccent, singleLine = true).apply { background = barBackground(look.accent, look.background); setPadding(dp(12), dp(9), dp(12), dp(9)) }, LinearLayout.LayoutParams(MATCH, WRAP))
         addView(column().apply {
             setPadding(dp(8), dp(9), dp(8), dp(9))
             addView(previewBubble("Lunch?", 13, colors, shape, true), LinearLayout.LayoutParams(WRAP, WRAP))

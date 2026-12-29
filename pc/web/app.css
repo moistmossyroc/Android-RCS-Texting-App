@@ -1,7 +1,6 @@
 :root {
   color-scheme: light dark;
   --back: light-dark(#fff, #000);
-  --side: light-dark(#f6f8fa, #0b0c0e);
   --card: light-dark(#eef1f5, #1b1c1f);
   --mine: light-dark(#e4e6eb, #303134);
   --text: light-dark(#202124, #eceff1);
@@ -12,15 +11,19 @@
   --on-accent: #fff;
   --on-bar: #fff;
   --radius: 18px;
-  --bar: linear-gradient(100deg, #1656bb, #1976d2 45%, #2196e3);
+  --bar: linear-gradient(transparent 30%, color-mix(in srgb, var(--back) 50%, transparent) 65%, var(--back)),
+    radial-gradient(40% 150% at 84% 0, #1a9fdcb3, transparent), linear-gradient(100deg, #2a4fc4, #1976d2 40%);
+  --bar-height: 76px;
   --bad: #d32f2f;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+/* One bar over both halves, so its light runs on across the window. */
+body::before { position: fixed; z-index: -1; inset: 0 0 auto; height: var(--bar-height); background: var(--bar); content: ''; }
 body { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; height: 100vh; margin: 0; background: var(--back); color: var(--text); font: 15px/1.4 Roboto, "Segoe UI", sans-serif; }
 aside, main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-aside { background: var(--side); border-right: 1px solid var(--line); }
-.bar { display: flex; flex: none; align-items: center; gap: 12px; height: 60px; padding: 0 16px; background: var(--bar); color: var(--on-bar); }
+aside { background: linear-gradient(var(--line), var(--line)) right var(--bar-height) / 1px 100% no-repeat; }
+.bar { display: flex; flex: none; align-items: center; gap: 12px; height: var(--bar-height); padding: 0 16px 10px; color: var(--on-bar); }
 .bar img { width: 34px; height: 34px; }
 .bar h1, .bar h2 { flex: 1; margin: 0; overflow: hidden; font-size: 21px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 button { border: 0; border-radius: 20px; background: var(--accent); color: var(--on-accent); cursor: pointer; font: inherit; padding: 9px 18px; }

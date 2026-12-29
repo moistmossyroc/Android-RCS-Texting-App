@@ -124,7 +124,7 @@ fun Activity.themePreview(accent: Int, highlight: Int): View = column().apply {
     val palette = currentPalette()
     background = roundedShape(palette.background, dp(6).toFloat()).apply { setStroke(dp(1), 0x66808080) }
     setPadding(dp(1), dp(1), dp(1), dp(10))
-    addView(label("Messages", 17, readableTextColor(accent)).apply { background = barGradient(accent); setPadding(dp(14), dp(10), dp(14), dp(10)) }, LinearLayout.LayoutParams(MATCH, WRAP))
+    addView(label("Messages", 17, readableTextColor(accent)).apply { background = barBackground(accent, palette.background); setPadding(dp(14), dp(10), dp(14), dp(10)) }, LinearLayout.LayoutParams(MATCH, WRAP))
     addView(label("General", 14, highlight).apply { setPadding(dp(14), dp(10), dp(14), dp(4)) })
     addView(label("This is how it looks", 15, palette.text).apply { setPadding(dp(14), 0, dp(14), 0) })
 }

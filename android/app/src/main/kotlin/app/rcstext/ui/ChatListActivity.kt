@@ -85,12 +85,10 @@ class ChatListActivity : Activity(), MessageRepository.Listener, SwipeTarget {
         }
         // Part of the bar above it, so the color runs on into the tall title without a gap.
         statusText = label("", 14, palette.onAccent).apply {
-            background = barGradient(palette.accent)
             setPadding(dp(16), dp(10), dp(16), dp(10))
             setOnClickListener { if (!app.repository.isPaired) startActivity(Intent(context, SetupActivity::class.java)) }
         }
         progressBar = progressBar(palette).apply {
-            background = barGradient(palette.accent)
             progressTintList = ColorStateList.valueOf(palette.onAccent)
             progressBackgroundTintList = ColorStateList.valueOf(palette.onAccent)
         }
@@ -117,7 +115,7 @@ class ChatListActivity : Activity(), MessageRepository.Listener, SwipeTarget {
         if (app.settings.startListLower) reachHeader = ReachHeader(palette, titleWithVersion(), toolbar.getChildAt(0), ::openUnread).also { it.attachTo(list) }
         list.adapter = ConcatAdapter(listOfNotNull(reachHeader, chips.takeIf { app.settings.showFolders }, adapter))
         selectionBar = SelectionBar(this, palette, toolbar) { select(emptyList()) }
-        setScreen(palette, selectionBar.view, content, list, hasTallTitle = reachHeader != null)
+        setScreen(palette, selectionBar.view, content, list, hasTallTitle = reachHeader != null, barParts = listOf(statusText, progressBar))
         savedInstanceState?.getStringArray(FILTER)?.let { (kind, folder) -> show(ChatFilter(ChatFilter.Kind.valueOf(kind), folder)) }
     }
 

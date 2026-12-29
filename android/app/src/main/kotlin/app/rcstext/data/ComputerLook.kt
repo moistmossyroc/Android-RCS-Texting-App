@@ -4,8 +4,13 @@ import android.content.Context
 import android.util.Base64
 import app.rcstext.app
 import app.rcstext.ui.MessagePopup
+import app.rcstext.ui.barColorNow
 import app.rcstext.ui.barColors
+import app.rcstext.ui.barsFade
+import app.rcstext.ui.gradientAmount
+import app.rcstext.utils.barTones
 import app.rcstext.utils.cssColor
+import app.rcstext.utils.fadingBarCss
 import app.rcstext.utils.mixColors
 import app.rcstext.utils.readableTextColor
 import org.json.JSONArray
@@ -21,11 +26,11 @@ class ComputerLook(private val context: Context) {
         val sims = context.app.repository.sims.all.takeIf { it.size > 1 }.orEmpty().associateWith(settings::simBubbleColor).filterValues { it != 0 }
         val tone = settings.skinTone
         return JSONObject()
-            .put("isLight", palette.isLight).put("background", cssColor(palette.background)).put("side", cssColor(mixColors(palette.background, palette.text, 0.03f)))
+            .put("isLight", palette.isLight).put("background", cssColor(palette.background))
             .put("surface", cssColor(palette.surface)).put("line", cssColor(mixColors(palette.background, palette.text, 0.13f)))
             .put("text", cssColor(palette.text)).put("dim", cssColor(palette.dimText))
             .put("accent", cssColor(palette.accent)).put("onAccent", cssColor(palette.onAccent)).put("onBar", cssColor(palette.onAccent))
-            .put("bar", barColors(palette.accent).joinToString(", ", "linear-gradient(90deg, ", ")") { cssColor(it) })
+            .put("bar", if (barsFade) fadingBarCss(barTones(barColorNow(palette.accent), palette.background, gradientAmount), palette.background) else barColors(palette.accent).joinToString(", ", "linear-gradient(90deg, ", ")") { cssColor(it) })
             .put("radius", "${settings.bubbleShape.radiusDp}px")
             .put("sims", JSONObject().also { colors -> sims.forEach { (sim, color) -> colors.put("${sim.id}", JSONArray(listOf(cssColor(color), cssColor(readableTextColor(color))))) } })
             .put("emojis", JSONArray(MessagePopup.REACTIONS.map(tone::applyTo)))

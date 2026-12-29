@@ -63,10 +63,11 @@ fun ovalShape(color: Int): GradientDrawable =
 /** The time of the day bars take their light from, in minutes. -1: they always look the same. Kept here like [gradientAmount]. */
 @Volatile var barMinutes = -1
 
-/** The colors of every top bar, left to right. */
-fun barColors(color: Int): IntArray = gradientColors(if (barMinutes < 0) color else barColorAt(color, barMinutes), gradientAmount)
+/** The colors of a bar that doesn't fade, left to right. */
+fun barColors(color: Int): IntArray = gradientColors(barColorNow(color), gradientAmount)
+fun barColorNow(color: Int): Int = if (barMinutes < 0) color else barColorAt(color, barMinutes)
 
-/** The color behind every top bar. It only changes from left to right, so bars and headers stacked on each other show no seam. */
+/** For bars that don't fade (see [barBackground]) and for cards. It only changes from left to right, so bars and headers stacked on each other show no seam. */
 fun barGradient(color: Int): GradientDrawable = GradientDrawable(
     GradientDrawable.Orientation.LEFT_RIGHT, barColors(color),
 )
@@ -92,14 +93,20 @@ fun ovalGradient(color: Int): GradientDrawable =
 fun rippleRow(palette: Palette): RippleDrawable =
     RippleDrawable(ColorStateList.valueOf(palette.accent and 0x33FFFFFF), null, roundedShape(-1, 0f))
 
-/** Lays out [toolbar] over [content], under the status bar and above the keyboard. [list] shows through the bar when the user wants that. */
-fun Activity.setScreen(palette: Palette, toolbar: View, content: ViewGroup, list: RecyclerView? = null, hasTallTitle: Boolean = false): KeyboardRoom {
+/**
+ * Lays out [toolbar] over [content], under the status bar and above the keyboard. [list] shows through the bar when the user
+ * wants that. [barParts] belong to the bar, see [BarSpan].
+ */
+fun Activity.setScreen(palette: Palette, toolbar: View, content: ViewGroup, list: RecyclerView? = null, hasTallTitle: Boolean = false, barParts: List<View> = emptyList()): KeyboardRoom {
     val frosted = list?.takeIf { app.settings.frostedBars }?.let { FrostedScreen(this, palette, toolbar, content, it, hasTallTitle) }
     val root = frosted ?: column().apply {
-        background = barGradient(palette.accent)
         addView(toolbar, LinearLayout.LayoutParams(MATCH, dp(56)))
         addView(content, LinearLayout.LayoutParams(MATCH, 0, 1f))
     }
+    val span = BarSpan(root)
+    if (frosted == null) root.background = barBackground(palette.accent, palette.background, span, root) else frosted.span = span
+    barParts.forEach { it.joinBar(span, palette) }
+    root.setTag(R.id.bar_span, span)
     content.setBackgroundColor(palette.background)
     val room = KeyboardRoom(content, app.settings.smoothMotion)
     root.setWindowInsetsAnimationCallback(room)
@@ -107,6 +114,7 @@ fun Activity.setScreen(palette: Palette, toolbar: View, content: ViewGroup, list
         val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
         root.setPadding(bars.left, if (frosted == null) bars.top else 0, bars.right, 0)
         frosted?.setStatusBar(bars.top)
+        span.barHeight = bars.top + dp(56)
         room.onInsets(insets)
         WindowInsets.CONSUMED
     }
@@ -119,6 +127,15 @@ fun Activity.setScreen(palette: Palette, toolbar: View, content: ViewGroup, list
     )
     return room
 }
+
+/** Makes a view right below the bar a part of it. */
+fun View.joinBar(span: BarSpan, palette: Palette) {
+    background = barBackground(palette.accent, palette.background, span, this)
+    span.add(this)
+}
+
+/** The one [setScreen] made for the screen this is on. */
+fun View.findSpan(): BarSpan? = generateSequence(this) { it.parent as? View }.firstNotNullOfOrNull { it.getTag(R.id.bar_span) as? BarSpan }
 
 fun AppSettings.typeface(): Typeface = typefaces.of(textFont, emojiStyle)
 

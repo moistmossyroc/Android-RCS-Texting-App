@@ -12,10 +12,9 @@ import app.rcstext.utils.readableTextColor
 
 class BarAction(val icon: Int, val description: String, val onClick: () -> Unit)
 
-/** Covers [toolbar] while something is selected. Back, or the cross, ends the selection. */
-class SelectionBar(private val activity: Activity, private val palette: Palette, toolbar: View, private val onClose: () -> Unit) {
+/** Takes the place of [toolbar] while something is selected. Back, or the cross, ends the selection. */
+class SelectionBar(private val activity: Activity, private val palette: Palette, private val toolbar: View, private val onClose: () -> Unit) {
     private val bar = activity.row().apply {
-        background = barGradient(palette.highlight)
         isClickable = true // so taps don't reach the toolbar underneath
         visibility = View.GONE
     }
@@ -32,10 +31,11 @@ class SelectionBar(private val activity: Activity, private val palette: Palette,
         if (isOpen && !wasOpen) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback)
         if (!isOpen && wasOpen) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backCallback)
         bar.visibility = if (isOpen) View.VISIBLE else View.GONE
-        // The strip behind the clock takes the bar's color too.
+        toolbar.visibility = if (isOpen) View.INVISIBLE else View.VISIBLE
+        // The bar itself has no background: the screen draws it, with the strip behind the clock.
         val screen = findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
         val color = if (isOpen) palette.highlight else palette.accent
-        if (screen is FrostedScreen) screen.barColor = color else screen?.background = barGradient(color)
+        if (screen is FrostedScreen) screen.barColor = color else screen?.background = barBackground(color, palette.background, screen?.getTag(R.id.bar_span) as BarSpan?, screen)
         bar.removeAllViews()
         if (!isOpen) return@with
         val onBar = readableTextColor(palette.highlight)

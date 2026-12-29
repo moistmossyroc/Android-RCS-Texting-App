@@ -342,6 +342,11 @@ backs up now and restores. `ComputerBackupJob` does it once a day on Wi-Fi (not 
 user-initiated transfer, which Android lets run with the app closed. Since 0.39 a dropped connection is tried again. The key (`home_computer`) is in
 `ONLY_HERE`, so it never gets into a backup. The user is told when the computer wasn't reached for three days.
 
+## Fading bars (0.43)
+- `BarDrawable` draws every bar: `barTones` picks two tones around the user's color, and it all melts into the screen color. Where the bar's text wouldn't
+  be readable on that color, the fade waits until below the text. `fadingBarCss` is the same for the computer: change both together.
+- `BarSpan` lets views below the bar (tall title, name row) share one fade with it, also while scrolling: `joinBar`. Off switch: Customize Look.
+
 ## Source control
 On GitHub, public, as is and without support (see `../README.md`). `.gitignore` keeps `test.keystore`, `session.json`, databases and APKs out.
 Keep names, numbers and anything else about the user out of code, docs and commit messages.

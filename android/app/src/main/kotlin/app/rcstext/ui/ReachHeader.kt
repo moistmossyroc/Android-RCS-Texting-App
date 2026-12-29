@@ -39,7 +39,8 @@ class ReachHeader(private val palette: Palette, private val title: CharSequence,
             layoutParams = ViewGroup.LayoutParams(MATCH, (resources.displayMetrics.heightPixels * SHARE_OF_SCREEN).toInt())
             gravity = Gravity.CENTER
             setPadding(dp(24), 0, dp(24), dp(40))
-            background = fadingGradient(palette.accent, palette.background, SOLID_SHARE)
+            val span = parent.findSpan()
+            if (barsFade && span != null) joinBar(span, palette) else background = fadingGradient(palette.accent, palette.background, SOLID_SHARE)
             addView(label(title, 38, palette.onAccent), LinearLayout.LayoutParams(WRAP, WRAP))
             unreadView = label("", 16, palette.onAccent).apply {
                 gravity = Gravity.CENTER

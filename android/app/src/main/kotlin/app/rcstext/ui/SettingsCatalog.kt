@@ -72,6 +72,7 @@ val SETTINGS_CATALOG: List<CatalogEntry> = with(SettingsPlace.MAIN) {
         CatalogEntry(this, "Night Ends", "theme time", "night_end") { clockLabel(it.nightEnd) },
         CatalogEntry(this, "Screen Color", "dark mode black white light background", "dark_mode") { it.darkMode.label },
         CatalogEntry(this, "Own Screen Color", "background", "background") { colorName(it.backgroundColor) },
+        CatalogEntry(this, "Fade Bars into the Screen", "gradient melt top black", "fade_bars") { onOff(it.fadesBars) },
         CatalogEntry(this, "Gradient", "bar flat shading", "gradient") { it.gradientLevel.label },
         CatalogEntry(this, "Contact Circles", "avatar picture initials", "avatar_style") { it.avatarStyle.label },
         CatalogEntry(this, "Circle Color", "avatar", "avatar_own_color") { colorName(it.avatarOwnColor) },

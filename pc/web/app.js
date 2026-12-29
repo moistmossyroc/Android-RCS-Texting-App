@@ -412,7 +412,7 @@ function messageTools(message, chat) {
 
 // ---- The phone's look
 
-const colorNames = { background: '--back', side: '--side', surface: '--card', text: '--text', dim: '--dim', line: '--line', accent: '--accent', onAccent: '--on-accent', bar: '--bar', onBar: '--on-bar', radius: '--radius' };
+const colorNames = { background: '--back', surface: '--card', text: '--text', dim: '--dim', line: '--line', accent: '--accent', onAccent: '--on-accent', bar: '--bar', onBar: '--on-bar', radius: '--radius' };
 
 async function loadLook() {
   look = await get('api/look');

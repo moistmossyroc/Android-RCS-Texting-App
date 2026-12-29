@@ -30,6 +30,10 @@ class FrostedScreen(activity: Activity, private val palette: Palette, toolbar: V
         addView(toolbar, LayoutParams(MATCH, toolbarHeight, Gravity.BOTTOM))
     }
 
+    var span: BarSpan? = null
+        set(value) { field = value; glass.drawBar() }
+    fun redrawBar() = glass.invalidate()
+
     /** Another color, like that of a selection, is never see-through. */
     var barColor: Int = palette.accent
         set(value) { field = value; glass.drawBar() }
@@ -62,7 +66,7 @@ class FrostedScreen(activity: Activity, private val palette: Palette, toolbar: V
     private inner class Glass : View(context) {
         private val blurred = RenderNode("glass").apply { setRenderEffect(RenderEffect.createBlurEffect(BLUR * density(), BLUR * density(), Shader.TileMode.CLAMP)) }
         private val mostSeen = glassShare(palette.accent, palette.onAccent)
-        private var gradient = barGradient(palette.accent)
+        private var gradient = barBackground(palette.accent, palette.background)
 
         init {
             // Rows that only change their looks need no call: their own drawing is what is drawn here again.
@@ -71,7 +75,7 @@ class FrostedScreen(activity: Activity, private val palette: Palette, toolbar: V
         }
 
         private fun density() = resources.displayMetrics.density
-        fun drawBar() { gradient = barGradient(barColor); invalidate() }
+        fun drawBar() { gradient = barBackground(barColor, palette.background, span, this); invalidate() }
 
         /** 0 while nothing is behind the bar. */
         private fun openness(): Float {

@@ -76,6 +76,7 @@ class ChatInfoActivity : Activity(), ShowsChat {
         people.forEach { page.add(personRow(it, palette, groupColor.takeIf { chat.isGroup })) }
         val header = header(chat, palette)
         page.show(header)
+        nameRow.findSpan()?.let { nameRow.joinBar(it, palette) }
         val opening = roll ?: RollDown(this).also { it.skipOpening(); roll = it }
         opening.open(header, nameRow, header.getChildAt(header.childCount - 1), button)
     }
@@ -83,7 +84,6 @@ class ChatInfoActivity : Activity(), ShowsChat {
     private fun header(chat: Conversation, palette: Palette): ViewGroup = row().apply {
         val repository = app.repository
         val ids = listOf(chat.id)
-        background = barGradient(palette.accent)
         fun add(icon: Int, name: String, onClick: () -> Unit) =
             addView(iconButton(icon, name, palette.onAccent, onClick), LinearLayout.LayoutParams(dp(44), MATCH))
         add(R.drawable.ic_back, "Back", ::finish)
@@ -108,7 +108,6 @@ class ChatInfoActivity : Activity(), ShowsChat {
     }
 
     private fun nameRow(chat: Conversation, palette: Palette): ViewGroup = row().apply {
-        background = barGradient(palette.accent)
         setPadding(dp(16), dp(8), dp(16), dp(20))
         val name = chat.name.ifEmpty { "Unknown" }
         val avatar = label("", 22, palette.onAccent).apply { gravity = Gravity.CENTER }

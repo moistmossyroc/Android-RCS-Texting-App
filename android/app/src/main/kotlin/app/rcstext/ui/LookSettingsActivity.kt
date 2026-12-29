@@ -34,7 +34,8 @@ class LookSettingsActivity : Activity() {
                 addView(label("And the smaller print", 13, shown.dimText))
             } }) { settings.backgroundColor = it }
         }
-        page.choice("Gradient", GradientLevel.entries, settings.gradientLevel, { it.label }, "In the bars and round buttons.") { settings.gradientLevel = it }
+        page.switch("Fade Bars into the Screen", settings.fadesBars, "Your color at the top, with a second tone at an angle, runs out into the background.") { settings.fadesBars = it; recreate() }
+        page.choice("Gradient", GradientLevel.entries, settings.gradientLevel, { it.label }, "How far the tones in the bars and round buttons are apart.") { settings.gradientLevel = it }
         page.choice("Contact Circles", AvatarStyle.entries, settings.avatarStyle, { it.label }, "A contact with a color of its own keeps it.") { settings.avatarStyle = it }
         if (settings.avatarStyle == AvatarStyle.OWN) page.row("Circle Color", atEnd = dot(settings.avatarOwnColor)) {
             pickColor("Circle Color", settings.avatarOwnColor, { color -> row().apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(14)); addView(circle(color, settings.circleEdge)) } }) { settings.avatarOwnColor = it }
@@ -48,7 +49,7 @@ class LookSettingsActivity : Activity() {
         }) { settings.circleEdge = it }
         page.choice("Circle in Chats", BarCircle.entries, settings.barCircle, { it.label }, "The contact circle in the bar above a chat. Its color follows Contact Circles.", preview = { style ->
             row().apply {
-                background = barGradient(palette.accent)
+                background = barBackground(palette.accent, palette.background)
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 addView(label("", 15, palette.onAccent).apply { gravity = Gravity.CENTER; app.avatars.show(this, "MM", settings.avatarColor("", "MM"), null, palette.accent, style) }, LinearLayout.LayoutParams(dp(36), dp(36)))
                 addView(label(style.label, 17, palette.onAccent).apply { setPadding(dp(16), 0, 0, 0) })

@@ -327,6 +327,12 @@ class AppSettings private constructor(context: Context, file: String) {
         get() = GradientLevel.entries[stored.getInt("gradient", GradientLevel.SOFT.ordinal)]
         set(value) { stored.edit().putInt("gradient", value.ordinal).apply(); gradientAmount = value.amount }
     init { if (file == IN_USE) gradientAmount = gradientLevel.amount }
+
+    /** Whether bars melt into the screen below them. */
+    var fadesBars: Boolean
+        get() = stored.getBoolean("fade_bars", true)
+        set(value) { stored.edit().putBoolean("fade_bars", value).apply(); barsFade = value }
+    init { if (file == IN_USE) barsFade = fadesBars }
     /** Used with AvatarStyle.OWN. */
     var avatarOwnColor: Int
         get() = stored.getInt("avatar_own_color", 0).takeIf { it != 0 } ?: accentColor
@@ -663,6 +669,7 @@ class AppSettings private constructor(context: Context, file: String) {
     fun forget(keys: List<String>) {
         stored.edit().apply { keys.forEach(::remove) }.apply()
         gradientAmount = gradientLevel.amount
+        barsFade = fadesBars
         followTime()
     }
 
