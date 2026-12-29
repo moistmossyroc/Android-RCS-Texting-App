@@ -250,6 +250,7 @@ function replyRow(reply) {
 function showComposer() {
   const isNew = !views.newChat.hidden && people.length > 0;
   byId('composer').hidden = !canReply || !(isNew || (!views.thread.hidden && openChat && !openChat.isClosed));
+  byId('replyHint').hidden = canReply || views.thread.hidden || !openChat || openChat.isClosed;
   byId('attach').hidden = !canDoAll;
   byId('startChat').hidden = !canReply || !canDoAll;
   const field = byId('reply');

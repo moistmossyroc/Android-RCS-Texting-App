@@ -91,3 +91,5 @@ progress { width: 100%; height: 8px; accent-color: var(--accent); }
 #viewer { position: fixed; inset: 0; display: grid; place-items: center; background: #000d; cursor: zoom-out; }
 #viewer img { max-width: 96vw; max-height: 96vh; }
 @media (max-width: 640px) { body { grid-template-columns: 200px 1fr; } }
+#replyHint { margin: 0; padding: 14px 16px; color: var(--dim); text-align: center; }
+#replyHint[hidden] { display: none; }
