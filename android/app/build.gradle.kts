@@ -8,6 +8,8 @@ plugins {
 val localSettings = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
+/** Only its owner has this key. Anyone else's build is signed with the debug key Android makes on each computer. */
+val ownKey = rootProject.file("../test.keystore")
 val bridgeOutput = layout.buildDirectory.dir("bridge")
 
 /** Android only lets an app run a program that is packaged like a native library, hence the .so name. */
@@ -44,17 +46,17 @@ android {
         ndk { abiFilters += "arm64-v8a" }
     }
     signingConfigs {
-        create("personal") {
-            storeFile = rootProject.file("../test.keystore")
+        if (ownKey.exists()) create("personal") {
+            storeFile = ownKey
             storePassword = "android"
             keyAlias = "test"
             keyPassword = "android"
         }
     }
     buildTypes {
-        debug { signingConfig = signingConfigs["personal"] }
+        debug { signingConfig = signingConfigs.findByName("personal") ?: signingConfigs["debug"] }
         release {
-            signingConfig = signingConfigs["personal"]
+            signingConfig = signingConfigs.findByName("personal") ?: signingConfigs["debug"]
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
