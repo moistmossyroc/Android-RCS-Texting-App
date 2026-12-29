@@ -21,8 +21,8 @@ import (
 
 const schema = `
 CREATE TABLE conversations(id TEXT PRIMARY KEY, name TEXT, is_group INTEGER, is_rcs INTEGER, is_unread INTEGER, is_read_only INTEGER, last_message_at INTEGER, preview TEXT, address_key TEXT);
-CREATE TABLE messages(id TEXT PRIMARY KEY, conversation_id TEXT, sent_at INTEGER, text TEXT, sender_name TEXT, is_incoming INTEGER, is_system INTEGER, is_rcs INTEGER, status TEXT, reactions TEXT DEFAULT '');
-CREATE TABLE chat_options(conversation_id TEXT PRIMARY KEY, is_pinned INTEGER DEFAULT 0, is_blocked INTEGER DEFAULT 0, custom_name TEXT DEFAULT '');
+CREATE TABLE messages(id TEXT PRIMARY KEY, conversation_id TEXT, sent_at INTEGER, text TEXT, sender_name TEXT, is_incoming INTEGER, is_system INTEGER, is_rcs INTEGER, status TEXT, reactions TEXT DEFAULT '', sim_id INTEGER DEFAULT 0);
+CREATE TABLE chat_options(conversation_id TEXT PRIMARY KEY, is_pinned INTEGER DEFAULT 0, is_blocked INTEGER DEFAULT 0, is_muted INTEGER DEFAULT 0, custom_name TEXT DEFAULT '');
 CREATE TABLE chat_extras(conversation_id TEXT PRIMARY KEY, is_private INTEGER DEFAULT 0);
 CREATE TABLE attachments(message_id TEXT NOT NULL, position INTEGER NOT NULL, mime TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, source TEXT NOT NULL, media_key TEXT NOT NULL, path TEXT NOT NULL DEFAULT '', failures INTEGER NOT NULL DEFAULT 0, retry_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(message_id, position));
 CREATE TABLE file_texts(message_id TEXT, position INTEGER, text TEXT);
@@ -58,7 +58,7 @@ func chat(id, name string) string {
 }
 
 func message(id, chatID, text string, sentAt int64) string {
-	return fmt.Sprintf("INSERT INTO messages VALUES('%s','%s',%d,'%s','Ann',1,0,1,'RECEIVED','')", id, chatID, sentAt, text)
+	return fmt.Sprintf("INSERT INTO messages VALUES('%s','%s',%d,'%s','Ann',1,0,1,'RECEIVED','',0)", id, chatID, sentAt, text)
 }
 
 type phone struct {
@@ -108,7 +108,7 @@ func startComputer(t *testing.T) (*Computer, phone) {
 			computer.archive.close()
 		}
 	})
-	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	client := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
 	return computer, phone{t: t, client: client, base: server.URL}
 }
 

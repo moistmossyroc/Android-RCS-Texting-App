@@ -63,9 +63,12 @@ fun ovalShape(color: Int): GradientDrawable =
 /** The time of the day bars take their light from, in minutes. -1: they always look the same. Kept here like [gradientAmount]. */
 @Volatile var barMinutes = -1
 
+/** The colors of every top bar, left to right. */
+fun barColors(color: Int): IntArray = gradientColors(if (barMinutes < 0) color else barColorAt(color, barMinutes), gradientAmount)
+
 /** The color behind every top bar. It only changes from left to right, so bars and headers stacked on each other show no seam. */
 fun barGradient(color: Int): GradientDrawable = GradientDrawable(
-    GradientDrawable.Orientation.LEFT_RIGHT, gradientColors(if (barMinutes < 0) color else barColorAt(color, barMinutes), gradientAmount),
+    GradientDrawable.Orientation.LEFT_RIGHT, barColors(color),
 )
 
 /** [barGradient] that melts into [background] at the bottom. Text belongs in the upper [solidShare]. */

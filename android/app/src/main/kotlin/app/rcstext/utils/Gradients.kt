@@ -6,6 +6,9 @@ private const val DEEP_HUE = 270f
 private const val DEEP_SHIFT = 8f
 private const val LIGHT_SHIFT = 5f
 
+/** As web pages write it. */
+fun cssColor(color: Int): String = "#%06x".format(color and 0xFFFFFF)
+
 /** Hue 0 to 360, saturation and value 0 to 1. */
 data class Hsv(val hue: Float, val saturation: Float, val value: Float)
 

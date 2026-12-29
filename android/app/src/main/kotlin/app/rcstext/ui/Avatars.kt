@@ -21,6 +21,7 @@ import app.rcstext.model.Conversation
 import app.rcstext.utils.initials
 import app.rcstext.utils.mixColors
 import app.rcstext.utils.readableTextColor
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 import kotlin.math.abs
 
@@ -96,6 +97,12 @@ class Avatars(private val context: Context) {
         canvas.drawText(if (chat.isGroup) "${chat.groupSize}" else initials(chat.name), size / 2f, size / 2f - (paint.ascent() + paint.descent()) / 2, paint)
         return result
     }
+
+    /** A contact's photo as a small file. Null when it can't be read. */
+    fun jpegOf(uri: String): ByteArray? = runCatching {
+        val picture = cache.get(uri) ?: decode(uri).also { cache.put(uri, it) }
+        ByteArrayOutputStream().also { Bitmap.createScaledBitmap(picture, 96, 96, true).compress(Bitmap.CompressFormat.JPEG, 82, it) }.toByteArray()
+    }.getOrNull()
 
     /** A contact's photo as colors, small. Null when it can't be read. */
     fun pixelsOf(uri: String): IntArray? = runCatching {

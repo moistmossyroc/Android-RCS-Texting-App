@@ -27,9 +27,6 @@ and shows it in a window. Build with `build.sh`. Settings, the certificate and a
 What the phone hides is hidden here: locked and blocked chats, trash. Locked and blocked ones are in the zips. "Don't sync"
 chats and messages, and the trash, never leave the phone (`MessageStore.copyToSync`).
 
-## Next
-Photos and new chats from the PC. Tailscale Funnel as another way in: `tailscale funnel --tcp` or `--https` to port 47822.
-
 ## Replying, and from anywhere
 - The phone does the sending. `ComputerLineService` keeps one request open (`GET /line`, held up to 4 minutes, so no polling).
 - `replies.go`: what was written here until the phone confirms it. The phone stores the reply's id in the same transaction as
@@ -38,3 +35,15 @@ Photos and new chats from the PC. Tailscale Funnel as another way in: `tailscale
 - `outside.go`, `ComputerDoor.kt`: a tunnel leads to 127.0.0.1:47822. The phone opens a WebSocket at `/door`, and our own TLS and
   token run inside it, so the tunnel sees only encrypted bytes. Strangers get 404, and pairing isn't possible from there.
 - Between WebSocket and web server there has to be a pipe: the server cancels reads, which would end the WebSocket.
+- `/line` carries `can=2` from phone 0.42 on: files, answers, new chats, reactions and reading. Older phones only get plain texts.
+- A new chat can take Google Messages a minute. The phone does it beside the line, names it in `busy`, and reports it to `POST /settled`.
+
+## The window
+- `outgoing.go`: files wait next to the settings, the phone fetches them (`GET /outgoing`) as `sent-<reply>-<n>`, and they go into `media/` here.
+- `looks.go`, `ComputerLook.kt`: colors, contact photos and the address book, sent when they change and only while Reply from the Computer is on.
+- `alerts.go`, `desktop_windows.go`: the icon next to the clock and Windows notifications. The phone decides what deserves one, so what is
+  muted, quiet, blocked or spam there stays silent here.
+- `check.go`: once a month the newest messages are opened and `media/` is compared with what was there before. It only speaks up when something is wrong.
+
+## Next
+Tailscale Funnel as another way in: `tailscale funnel --tcp` or `--https` to port 47822.

@@ -42,6 +42,8 @@ import app.rcstext.utils.textForReaction
 import app.rcstext.utils.wifiAddress
 import java.io.File
 import java.util.UUID
+import app.rcstext.ui.UnknownAlerts
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
@@ -239,6 +241,8 @@ class MessageRepository(private val context: Context, private val notifier: Mess
         sendBlocked()
         worker.execute {
             idleShutdown?.cancel(false)
+            // Read is read, also while Google can't be told yet. When it can, its answer to loading the chat does it.
+            if (conversationId != null && !canTalk() && store.conversation(conversationId)?.isUnread == true) markRead(listOf(conversationId))
             when {
                 !bridge.isPaired -> Unit
                 conversationId != null && Conversation.isOnGoogle(conversationId) && canTalk() -> bridge.send(BridgeProtocol.loadMessages(conversationId))
@@ -705,15 +709,55 @@ class MessageRepository(private val context: Context, private val notifier: Mess
     /** [store], only for what the home computer shows. */
     val storeForComputer: MessageStore get() = store
 
-    /** Something written on the home computer. False when it can't go out from here. Waits until it is safely in the chat. */
-    fun sendForComputer(reply: ComputerReply): Boolean = worker.submit<Boolean> {
+    fun hasTakenReply(id: String): Boolean = store.hasTakenReply(id)
+
+    /** Whether the computer should ring for it: never for what is silent here, or open on this phone right now. */
+    fun deservesComputerAlert(conversationId: String, sender: String, text: String): Boolean {
+        val settings = context.app.settings
+        val chat = store.conversation(conversationId) ?: return false
+        val isUnknown = !chat.isGroup && context.app.contacts.isUnknown(chat.addressKey) && settings.unknownAlerts != UnknownAlerts.NORMAL
+        val isQuiet = settings.isQuietNow() && !settings.isUrgent(conversationId)
+        return openConversationId != conversationId && !isQuiet && !isUnknown && !chat.isSilent && !sorter.isSpamAlert(chat, sender, text)
+    }
+
+    /** Finds or starts a chat for the home computer. Waits for Google Messages, so never on the main thread. Null when it can't be. */
+    fun chatForComputer(numbers: List<String>): String? {
+        val answer = CompletableFuture<String?>()
+        startChat(numbers) { answer.complete(it) }
+        return runCatching { answer.get(NEW_CHAT_LIMIT_MS + 10_000, TimeUnit.MILLISECONDS) }.getOrNull()
+    }
+
+    /**
+     * Does what was asked for on the home computer, in [conversationId], with [files] already on this phone. False when it can't
+     * be done from here. Waits until it is safely stored, so it is never done twice.
+     */
+    fun doForComputer(reply: ComputerReply, conversationId: String, files: List<Attachment>): Boolean = worker.submit<Boolean> {
         if (store.hasTakenReply(reply.id)) return@submit true // the computer didn't hear that we had it
-        val chat = store.conversation(reply.conversationId)
-        if (chat == null || chat.isReadOnly || reply.ageMs > COMPUTER_REPLY_LIMIT_MS || store.isPrivate(chat.id) || store.isBlocked(chat.id)) return@submit false
-        if (chat.id == Conversation.NOTES_ID) { store.saveReply(reply.id, emptyList()); saveNote(reply.text, emptyList()) }
-        else sendNow(chat.id, reply.text) { store.saveReply(reply.id, it) }
-        true
+        val chat = store.conversation(conversationId)
+        if (chat == null || reply.isTooOld || store.isPrivate(chat.id) || store.isBlocked(chat.id)) return@submit false
+        when (reply.kind) {
+            ComputerReply.READ -> { if (chat.isUnread && chat.lastMessageAt <= reply.readUpTo) markRead(listOf(chat.id)); true }
+            ComputerReply.REACT -> {
+                val message = store.message(reply.messageId)
+                if (message == null || message.conversationId != chat.id || chat.isReadOnly) return@submit false
+                store.saveReply(reply.id, emptyList())
+                react(message, reply.emoji)
+                true
+            }
+            ComputerReply.TEXT -> if (chat.isReadOnly || reply.text.isBlank() && files.isEmpty()) false else { writeForComputer(reply, chat, files); true }
+            else -> false
+        }
     }.get()
+
+    private fun writeForComputer(reply: ComputerReply, chat: Conversation, files: List<Attachment>) {
+        val settings = context.app.settings
+        if (chat.isNotes) { store.saveReply(reply.id, emptyList()); return saveNote(reply.text, files) }
+        val answered = store.message(reply.replyToId)
+        val isLinked = answered?.takesRealReactions == true && chat.isRcs && !settings.sendWay(chat.id).isNeverRcs
+        val text = if (answered == null || isLinked) reply.text else withQuote(answered.previewText, reply.text)
+        val signature = settings.signatureFor(chat.id)
+        sendNow(chat.id, if (text.isEmpty() || signature.isEmpty()) text else "$text\n$signature", files, replyToId = if (isLinked) reply.replyToId else "") { store.saveReply(reply.id, it) }
+    }
 
     private fun sendNow(
         conversationId: String, text: String, files: List<Attachment> = emptyList(), sendAt: Long = 0, simId: Int = 0, isExact: Boolean = false, replyToId: String = "",
@@ -1197,8 +1241,7 @@ class MessageRepository(private val context: Context, private val notifier: Mess
     private fun markReadEverywhere(conversationId: String) {
         val conversation = store.conversation(conversationId)?.takeIf { it.isUnread } ?: return
         if (conversation.isImported || !canTalk() || keepReadPrivate(conversationId)) return store.markRead(conversationId)
-        val newest = store.newestGoogleId(conversationId) ?: return
-        bridge.send(BridgeProtocol.markRead(conversationId, newest))
+        store.newestGoogleId(conversationId)?.let { bridge.send(BridgeProtocol.markRead(conversationId, it)) } // none when all came in as plain SMS
         store.markRead(conversationId)
     }
 
@@ -1282,7 +1325,6 @@ class MessageRepository(private val context: Context, private val notifier: Mess
     private companion object {
         val NOT_CONNECTED = setOf(ConnectionState.IDLE, ConnectionState.UNPAIRED, ConnectionState.ERROR)
         const val NEW_PICTURES = 40
-        const val COMPUTER_REPLY_LIMIT_MS = 10 * 60_000L // the computer says "not sent" by then
         const val PHOTOS_CHECKED = "split_photos_checked"
         const val SPACES_CHECKED = "spaces_checked"
         const val LAST_CHECK = "last_check_at"

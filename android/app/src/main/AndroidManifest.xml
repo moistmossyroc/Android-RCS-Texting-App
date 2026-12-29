@@ -149,6 +149,9 @@
         </activity-alias>
         <activity android:name=".ui.SettingsActivity" android:exported="false" />
         <activity android:name=".ui.SetupActivity" android:exported="false" />
+        <activity android:name=".ui.SettingsSearchActivity" android:exported="false" />
+        <activity android:name=".ui.ChangedSettingsActivity" android:exported="false" />
+        <activity android:name=".ui.HealthActivity" android:exported="false" />
         <activity android:name=".ui.GoogleSignInActivity" android:exported="false" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode" />
         <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />

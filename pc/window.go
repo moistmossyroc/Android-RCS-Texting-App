@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"maps"
 	"math"
 	"net"
 	"net/http"
@@ -65,7 +66,7 @@ func serveWindow(c *Computer, listener net.Listener, address string) error {
 		headers.Set("X-Content-Type-Options", "nosniff")
 		headers.Set("X-Frame-Options", "DENY")
 		headers.Set("Cache-Control", "no-store")
-		headers.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'")
+		headers.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:")
 		http.StripPrefix(strings.TrimSuffix(secret, "/"), routes).ServeHTTP(w, r)
 	})
 	return (&http.Server{Handler: guarded, ReadHeaderTimeout: 10 * time.Second}).Serve(listener)
@@ -78,17 +79,29 @@ func (c *Computer) windowRoutes() http.Handler {
 		panic(err) // the files are part of the program
 	}
 	routes.Handle("GET /", http.FileServerFS(files))
-	routes.HandleFunc("GET /api/state", func(w http.ResponseWriter, _ *http.Request) { sendJSON(w, c.state()) })
+	routes.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
+		c.noteLooking(r.URL.Query().Get("looking"))
+		sendJSON(w, c.state())
+	})
+	routes.HandleFunc("GET /api/look", c.looks.showGeneral)
+	routes.HandleFunc("GET /api/contacts", c.looks.showContacts)
+	routes.HandleFunc("GET /photo", c.looks.showPhoto)
 	routes.HandleFunc("GET /api/chats", c.showChats)
 	routes.HandleFunc("GET /api/messages", c.showMessages)
 	routes.HandleFunc("GET /api/search", c.showFound)
 	routes.HandleFunc("GET /media/{name}", c.showMedia)
 	routes.HandleFunc("POST /api/pair", func(w http.ResponseWriter, _ *http.Request) { c.pairing.start(time.Now()); sendJSON(w, c.state()) })
 	routes.HandleFunc("POST /api/stop-pairing", func(w http.ResponseWriter, _ *http.Request) { c.pairing.stop(); sendJSON(w, c.state()) })
-	routes.HandleFunc("POST /api/unpair", c.change(func(string) error { return c.config.change(func(s *settings) { s.Phone = nil }) }))
+	routes.HandleFunc("POST /api/unpair", c.change(func(string) error { return c.unpair() }))
 	routes.HandleFunc("POST /api/reply", c.writeReply)
 	routes.HandleFunc("POST /api/reply-again", c.change(c.retryReply))
-	routes.HandleFunc("POST /api/reply-remove", c.change(func(id string) error { c.replies.remove(id); return nil }))
+	routes.HandleFunc("POST /api/reply-remove", c.change(c.removeReply))
+	routes.HandleFunc("POST /api/attach", c.attach)
+	routes.HandleFunc("POST /api/react", c.react)
+	routes.HandleFunc("POST /api/read", c.change(c.readChat))
+	routes.HandleFunc("POST /api/alerts", c.change(func(way string) error { return c.config.change(func(s *settings) { s.Alerts = way }) }))
+	routes.HandleFunc("POST /api/check", c.change(func(string) error { return c.checkBackup() }))
+	routes.HandleFunc("POST /api/accept-loss", c.change(func(string) error { return c.acceptLoss() }))
 	routes.HandleFunc("POST /api/pick-folder", c.change(func(string) error { return c.pickFolder() }))
 	routes.HandleFunc("POST /api/open-folder", c.change(func(string) error { openFolder(c.folder().path); return nil }))
 	routes.HandleFunc("POST /api/startup", c.change(func(value string) error { return setStartsWithWindows(value == "on") }))
@@ -97,7 +110,7 @@ func (c *Computer) windowRoutes() http.Handler {
 
 func (c *Computer) change(edit func(value string) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		value, _ := io.ReadAll(io.LimitReader(r.Body, 100))
+		value, _ := io.ReadAll(io.LimitReader(r.Body, 300))
 		if err := edit(string(value)); err != nil {
 			log.Printf("%s: %v", r.URL.Path, err)
 			http.Error(w, "That didn't work.", http.StatusInternalServerError)
@@ -105,6 +118,11 @@ func (c *Computer) change(edit func(value string) error) http.HandlerFunc {
 		}
 		sendJSON(w, c.state())
 	}
+}
+
+func (c *Computer) unpair() error {
+	c.looks.forget()
+	return c.config.change(func(s *settings) { s.Phone = nil })
 }
 
 func (c *Computer) pickFolder() error {
@@ -143,6 +161,15 @@ type windowState struct {
 	IsPhoneHere    bool     `json:"isPhoneHere"`
 	HadPhone       bool     `json:"hadPhone"` // replying was used since the program started
 	Replies        []Reply  `json:"replies"`
+
+	CanDoAll     bool              `json:"canDoAll"` // the phone's version knows more than plain texts
+	Placed       map[string]string `json:"placed"`
+	Wanted       Wanted            `json:"wanted"`
+	Unread       int               `json:"unread"`
+	Alerts       string            `json:"alerts"`
+	CheckedAt    int64             `json:"checkedAt"`
+	CheckedFiles int               `json:"checkedFiles"`
+	CheckProblem string            `json:"checkProblem"`
 }
 
 func (c *Computer) state() windowState {
@@ -150,6 +177,10 @@ func (c *Computer) state() windowState {
 	state := windowState{
 		Computer: computerName(), Addresses: ownAddresses(), Folder: now.Folder, IsFolderThere: c.folder().check() == nil,
 		Code: c.pairing.open(time.Now()), StartsByItself: startsWithWindows(), Replies: c.replies.all(time.Now()),
+		Alerts: now.Alerts, CheckedFiles: now.Check.Files, CheckProblem: now.Check.Problem,
+	}
+	if !now.Check.At.IsZero() {
+		state.CheckedAt = now.Check.At.UnixMilli()
 	}
 	if state.IsFolderThere {
 		state.FreeBytes, _ = freeSpace(now.Folder)
@@ -165,6 +196,7 @@ func (c *Computer) state() windowState {
 	state.Messages, state.Problem = c.messageCount, c.problem
 	state.Progress = c.progress
 	state.Changes = c.changes
+	state.CanDoAll, state.Placed, state.Wanted, state.Unread = c.phoneCan >= canDoAll, maps.Clone(c.placed), c.wanted, c.unread
 	state.HadPhone = !c.lineSeenAt.IsZero()
 	state.IsPhoneHere = c.openLines > 0 || time.Since(c.lineSeenAt) < lineGoneAfter
 	state.Progress.IsPaused = time.Since(c.progress.SeenAt) > time.Minute
@@ -182,7 +214,11 @@ func (c *Computer) answer(w http.ResponseWriter, read func(*Archive) (any, error
 }
 
 func (c *Computer) showChats(w http.ResponseWriter, _ *http.Request) {
-	c.answer(w, func(archive *Archive) (any, error) { return archive.chats() })
+	c.answer(w, func(archive *Archive) (any, error) {
+		chats, err := archive.chats()
+		c.looks.dress(chats)
+		return chats, err
+	})
 }
 
 func (c *Computer) showMessages(w http.ResponseWriter, r *http.Request) {

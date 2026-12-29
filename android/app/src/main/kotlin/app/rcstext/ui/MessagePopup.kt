@@ -88,7 +88,7 @@ class MessagePopup(private val activity: Activity, private val palette: Palette)
         dialog = showDialog("React", grid)
     }
 
-    private companion object {
+    companion object {
         val REACTIONS = listOf("\uD83D\uDC4D", "\u2764\uFE0F", "\uD83D\uDE02", "\uD83D\uDE2E", "\uD83D\uDE22", "\uD83D\uDE20", "\uD83D\uDC4E")
         const val MORE_EMOJIS = "😀 😁 🤣 😊 😍 😘 🥰 😎 🤔 🙄 😴 🤯 😱 😭 😡 🤬 🥳 🥺 😅 😉 😏 🤷 🤦 🙏 👏 🙌 💪 👀 👌 🤞 ✌️ 🤝 👋 🖕 💯 🔥 ✨ 🎉 🎂 💔 💕 💀 🤡 💩 👻 🍻 ☕ ✅ ❌ ❓ ‼️ 😬 🫡 🫠 🤗 😇"
     }

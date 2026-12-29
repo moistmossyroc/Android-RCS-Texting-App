@@ -11,14 +11,14 @@ import app.rcstext.utils.EventLog
 import app.rcstext.utils.normalizeAddress
 import java.util.concurrent.Executors
 
-/** The phone's own contacts, kept in memory. Read only, and never sent anywhere. */
+/** The phone's own contacts, kept in memory. Read only. They only ever go to the user's own computer, once they reply from there. */
 class ContactBook(private val context: Context) {
     private val thread = Executors.newSingleThreadExecutor()
     private val mainThread = Handler(Looper.getMainLooper())
     @Volatile private var byAddress: Map<String, Contact> = emptyMap()
 
-    /** Sorted by name. Main thread only, like everything here except the reading itself. */
-    var all: List<Contact> = emptyList()
+    /** Sorted by name. Set on the main thread. */
+    @Volatile var all: List<Contact> = emptyList()
         private set
 
     /** For a one-to-one chat, whose address key is that person's number. */

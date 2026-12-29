@@ -56,6 +56,17 @@ internal fun reachComputer(context: Context, computer: HomeComputer): ComputerLi
         ?: computer.addresses.drop(1).firstNotNullOfOrNull { attempt(it, computer.port) }
 }
 
+/** What the computer says about itself. [way] is how it was reached. [checkedAt] 0: it hasn't looked at the backup yet. */
+class ComputerHealth(val way: String, val checkedAt: Long, val problem: String)
+
+/** Null when it can't be reached. Slow, not for the main thread. */
+fun askComputer(context: Context, computer: HomeComputer): ComputerHealth? = runCatching {
+    val link = reachComputer(context, computer) ?: return null
+    val answer = JSONObject(link.get("/hello", HELLO_MS) { it.readBytes().decodeToString() }.ifEmpty { "{}" })
+    val way = when { link.port == computer.port && link.address == OVER_THE_CABLE -> "over the cable"; link.address == ComputerDoor.LOOPBACK -> "from anywhere"; else -> "at home" }
+    ComputerHealth(way, answer.optLong("checkedAt"), answer.optString("checkProblem"))
+}.onFailure { EventLog.addError("asking the computer", it) }.getOrNull()
+
 /** For the user who just typed the address. Slow, not for the main thread. */
 fun isReachableFromOutside(computer: HomeComputer): Boolean {
     val door = ComputerDoor.to(computer) ?: return false

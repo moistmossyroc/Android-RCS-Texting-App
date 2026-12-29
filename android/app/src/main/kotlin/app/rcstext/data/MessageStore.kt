@@ -15,6 +15,7 @@ import app.rcstext.model.Message
 import app.rcstext.model.MessagePart
 import app.rcstext.model.keepParts
 import app.rcstext.model.MessageTrace
+import app.rcstext.utils.Lateness
 import app.rcstext.utils.isCaptionOf
 import app.rcstext.model.Reaction
 import app.rcstext.model.PinnedMessage
@@ -615,6 +616,16 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
         db.execSQL("INSERT INTO computer_replies VALUES(?, ?)", arrayOf<Any>(replyId, System.currentTimeMillis()))
         saveMessages(messages)
     }
+
+    /** 0 when there is none. */
+    fun lastReceivedAt(): Long = readableDatabase.rawQuery("SELECT COALESCE(MAX(sent_at), 0) FROM messages WHERE is_incoming = 1 AND is_system = 0 AND NOT $IN_TRASH", null)
+        .use { it.moveToFirst(); it.getLong(0) }
+
+    /** Of the messages that came in after [since]. */
+    fun lateness(since: Long): Lateness = readableDatabase.rawQuery(
+        "SELECT COUNT(*), COUNT(CASE WHEN messages.sent_at - sent_times.sent_at > $LATE_MS THEN 1 END), COALESCE(MAX(messages.sent_at - sent_times.sent_at), 0) " +
+            "FROM messages LEFT JOIN sent_times ON sent_times.id = messages.id WHERE messages.sent_at > ? AND is_incoming = 1 AND is_system = 0 AND NOT $IN_TRASH", arrayOf("$since"),
+    ).use { it.moveToFirst(); Lateness(it.getInt(0), it.getInt(1), it.getLong(2)) }
 
     fun hasTakenReply(replyId: String): Boolean = readableDatabase.rawQuery("SELECT 1 FROM computer_replies WHERE id = ?", arrayOf(replyId)).use { it.count > 0 }
 
@@ -1609,6 +1620,7 @@ class MessageStore(private val context: Context) : SQLiteOpenHelper(context, "me
         const val NEVER = Long.MAX_VALUE
         const val DELETED_TEXT = "text:"
         /** A range instead of LIKE, so the index on it is used. */
+        const val LATE_MS = 5 * 60_000L
         const val IN_TRASH = "(conversation_id >= 'trash:' AND conversation_id < 'trash;')"
         const val IS_ANSWERED = "EXISTS (SELECT 1 FROM messages AS answer WHERE answer.conversation_id = messages.conversation_id AND answer.is_incoming = 1 AND answer.is_system = 0 AND answer.sent_at > messages.sent_at)"
         const val QUOTED = 200

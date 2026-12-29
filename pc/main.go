@@ -32,7 +32,9 @@ func run(dataDir, receiveAt, outsideAt string, isHidden bool) error {
 	}
 	if address, isRunning := runningWindow(dataDir); isRunning {
 		if !isHidden {
-			openWindow(address)
+			if !showOpenWindow() {
+				openWindow(address)
+			}
 		}
 		return nil
 	}
@@ -48,6 +50,7 @@ func run(dataDir, receiveAt, outsideAt string, isHidden bool) error {
 		return fmt.Errorf("reading the settings: %w", err)
 	}
 	computer := newComputer(config, dataDir)
+	computer.clearOutgoing()
 	computer.showNewest()
 
 	windowListener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -58,6 +61,23 @@ func run(dataDir, receiveAt, outsideAt string, isHidden bool) error {
 	if err != nil {
 		return err
 	}
+	open := func(chatID string) {
+		if chatID != "" {
+			computer.want(chatID)
+		}
+		if !showOpenWindow() {
+			openWindow(address)
+		}
+	}
+	tray, err := startTray(open, func() { os.Exit(0) })
+	if err != nil {
+		log.Printf("no icon next to the clock: %v", err)
+	} else {
+		computer.desktop = tray
+		computer.refreshUnread()
+		defer tray.remove()
+	}
+	go computer.checkNowAndThen()
 	go computer.receive(receiveAt)
 	go computer.receiveFromOutside(outsideAt)
 	if !isHidden {

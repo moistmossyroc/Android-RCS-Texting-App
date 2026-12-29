@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -17,7 +18,7 @@ const (
 	visibleChat = `c.id NOT LIKE 'trash:%' AND COALESCE(o.is_blocked, 0) = 0
 		AND c.id NOT IN (SELECT conversation_id FROM chat_extras WHERE is_private = 1)`
 	chatTables    = "conversations c LEFT JOIN chat_options o ON o.conversation_id = c.id"
-	messageFields = "m.id, m.conversation_id, m.sent_at, m.text, m.sender_name, m.is_incoming, m.is_system, m.is_rcs, m.status, m.reactions"
+	messageFields = "m.id, m.conversation_id, m.sent_at, m.text, m.sender_name, m.is_incoming, m.is_system, m.is_rcs, m.status, m.reactions, m.sim_id"
 )
 
 var statusLabels = map[string]string{
@@ -34,6 +35,12 @@ type Chat struct {
 	IsPinned bool   `json:"isPinned"`
 	LastAt   int64  `json:"lastAt"`
 	Preview  string `json:"preview"`
+	IsUnread bool   `json:"isUnread"`
+	IsMuted  bool   `json:"isMuted"`
+	IsClosed bool   `json:"isClosed"` // nothing can be sent there
+
+	Look  json.RawMessage `json:"look,omitempty"`  // the phone's colors for it
+	Photo string          `json:"photo,omitempty"` // changes with the contact's photo
 }
 
 type File struct {
@@ -46,8 +53,9 @@ type File struct {
 func (f File) Kind() string { kind, _, _ := strings.Cut(f.Mime, "/"); return kind }
 
 type Reaction struct {
-	Emoji string `json:"emoji"`
-	Count string `json:"count"`
+	Emoji  string `json:"emoji"`
+	Count  string `json:"count"`
+	IsMine bool   `json:"isMine"`
 }
 
 type Quote struct {
@@ -64,6 +72,8 @@ type Message struct {
 	Sender     string     `json:"sender"`
 	IsIncoming bool       `json:"isIncoming"`
 	IsSystem   bool       `json:"isSystem"`
+	SimID      int        `json:"simId"`
+	IsGroup    bool       `json:"-"` // only for alerts
 	IsRcs      bool       `json:"isRcs"`
 	Status     string     `json:"status"`
 	Reactions  []Reaction `json:"reactions"`
@@ -101,7 +111,7 @@ func (a *Archive) close() {
 }
 
 func (a *Archive) chats() ([]Chat, error) {
-	rows, err := a.db.Query("SELECT c.id, " + chatName + ", c.is_group, c.is_rcs, COALESCE(o.is_pinned, 0), c.last_message_at, c.preview FROM " +
+	rows, err := a.db.Query("SELECT c.id, " + chatName + ", c.is_group, c.is_rcs, COALESCE(o.is_pinned, 0), c.last_message_at, c.preview, COALESCE(c.is_unread, 0), COALESCE(o.is_muted, 0), COALESCE(c.is_read_only, 0) FROM " +
 		chatTables + " WHERE " + visibleChat + " ORDER BY COALESCE(o.is_pinned, 0) DESC, c.last_message_at DESC")
 	if err != nil {
 		return nil, err
@@ -110,7 +120,7 @@ func (a *Archive) chats() ([]Chat, error) {
 	chats := []Chat{}
 	for rows.Next() {
 		var chat Chat
-		if err := rows.Scan(&chat.ID, &chat.Name, &chat.IsGroup, &chat.IsRcs, &chat.IsPinned, &chat.LastAt, &chat.Preview); err != nil {
+		if err := rows.Scan(&chat.ID, &chat.Name, &chat.IsGroup, &chat.IsRcs, &chat.IsPinned, &chat.LastAt, &chat.Preview, &chat.IsUnread, &chat.IsMuted, &chat.IsClosed); err != nil {
 			return nil, err
 		}
 		chats = append(chats, chat)
@@ -156,7 +166,7 @@ func (a *Archive) readMessages(query string, values ...any) ([]Message, error) {
 		var message Message
 		var reactions string
 		if err := rows.Scan(&message.ID, &message.ChatID, &message.SentAt, &message.Text, &message.Sender, &message.IsIncoming, &message.IsSystem,
-			&message.IsRcs, &message.Status, &reactions, &message.ChatName); err != nil {
+			&message.IsRcs, &message.Status, &reactions, &message.SimID, &message.ChatName); err != nil {
 			return nil, err
 		}
 		message.Status, message.Reactions = statusLabels[message.Status], readReactions(reactions)
@@ -173,7 +183,7 @@ func readReactions(stored string) []Reaction {
 	reactions := []Reaction{}
 	for _, entry := range strings.Split(stored, ";") {
 		if parts := strings.Split(entry, "|"); len(parts) == 3 {
-			reactions = append(reactions, Reaction{Emoji: parts[0], Count: parts[1]})
+			reactions = append(reactions, Reaction{Emoji: parts[0], Count: parts[1], IsMine: parts[2] == "true"})
 		}
 	}
 	return reactions
@@ -223,4 +233,48 @@ func (a *Archive) addDetails(messages []Message) error {
 		}
 	}
 	return nil
+}
+
+func (a *Archive) unreadChats() (count int, err error) {
+	return count, a.db.QueryRow("SELECT COUNT(*) FROM " + chatTables + " WHERE c.is_unread = 1 AND " + visibleChat).Scan(&count)
+}
+
+// markRead tells up to when it was read, or 0 when nothing was unread.
+func (a *Archive) markRead(chatID string) (upTo int64, err error) {
+	err = a.db.QueryRow("SELECT c.last_message_at FROM "+chatTables+" WHERE c.is_unread = 1 AND c.id = ? AND "+visibleChat, chatID).Scan(&upTo)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	if err == nil {
+		_, err = a.db.Exec("UPDATE conversations SET is_unread = 0 WHERE id = ?", chatID)
+	}
+	return upTo, err
+}
+
+// unknown leaves out the messages that are here already, so nothing rings twice.
+func (a *Archive) unknown(ids []string) ([]string, error) {
+	var missing []string
+	for _, id := range ids {
+		var count int
+		if err := a.db.QueryRow("SELECT COUNT(*) FROM messages WHERE id = ?", id).Scan(&count); err != nil {
+			return nil, err
+		}
+		if count == 0 {
+			missing = append(missing, id)
+		}
+	}
+	return missing, nil
+}
+
+// toAlert is nil for a message that isn't shown here.
+func (a *Archive) toAlert(id string) (*Message, string, error) {
+	var message Message
+	var name string
+	err := a.db.QueryRow("SELECT m.conversation_id, m.text, m.sender_name, c.is_group, "+chatName+" FROM messages m JOIN "+
+		strings.Replace(chatTables, "conversations c", "conversations c ON c.id = m.conversation_id", 1)+" WHERE m.id = ? AND "+visibleChat, id).
+		Scan(&message.ChatID, &message.Text, &message.Sender, &message.IsGroup, &name)
+	if err == sql.ErrNoRows {
+		return nil, "", nil
+	}
+	return &message, name, err
 }

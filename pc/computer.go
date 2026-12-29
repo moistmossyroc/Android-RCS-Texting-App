@@ -35,8 +35,22 @@ type Computer struct {
 	openLines    int
 	lineSeenAt   time.Time
 
-	replies *Replies
+	phoneCan  int               // what the phone's version understands, see [canDoAll]
+	placed    map[string]string // which chat a message to new people went into, by the id of the reply
+	wanted    Wanted
+	lookingAt string
+	lookedAt  time.Time
+	unread    int
+
+	checking sync.Mutex
+	replies  *Replies
+	looks    *Looks
+	known    *KnownFiles
+	desktop  Desktop // nil in tests
 }
+
+// canDoAll is what a phone says that knows photos, new chats, reactions and reading. Before 0.42 it only knew plain texts.
+const canDoAll = 2
 
 // Progress is what the window shows while the phone sends.
 type Progress struct {
@@ -47,7 +61,7 @@ type Progress struct {
 }
 
 func newComputer(config *Config, dataDir string) *Computer {
-	return &Computer{config: config, dataDir: dataDir, replies: newReplies()}
+	return &Computer{config: config, dataDir: dataDir, replies: newReplies(), placed: map[string]string{}, looks: loadLooks(dataDir), known: loadKnownFiles(dataDir)}
 }
 
 func (c *Computer) folder() Folder { return Folder{c.config.read().Folder} }
@@ -102,6 +116,7 @@ func (c *Computer) show(archive *Archive, count int) {
 	c.copyID = time.Now().UnixNano() / 1000 // as a number every JSON reader can hold
 	c.changes++
 	c.mutex.Unlock()
+	c.refreshUnread()
 	c.replies.wakeAll() // the phone adds what this copy doesn't have yet
 }
 
@@ -156,8 +171,10 @@ func (c *Computer) phoneRoutes() http.Handler {
 // pairedRoutes is also what can be reached from outside. Pairing isn't part of it.
 func (c *Computer) pairedRoutes() http.Handler {
 	routes := http.NewServeMux()
-	routes.HandleFunc("GET /hello", c.fromPairedPhone(func(http.ResponseWriter, *http.Request) {}))
+	routes.HandleFunc("GET /hello", c.fromPairedPhone(c.sayHello))
+	routes.HandleFunc("GET /outgoing", c.fromPairedPhone(c.giveOutgoing))
 	routes.HandleFunc("GET /line", c.fromPairedPhone(c.waitForReplies))
+	routes.HandleFunc("POST /settled", c.fromPairedPhone(c.noteSettled))
 	routes.HandleFunc("POST /news", c.fromPairedPhone(c.takeNews))
 	routes.HandleFunc("GET /files", c.fromPhone(c.sendSizes))
 	routes.HandleFunc("PUT /media", c.fromPhone(c.takeMedia))
@@ -212,6 +229,16 @@ func (c *Computer) pair(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, map[string]any{"proof": answer, "token": token, "computer": computerName(), "addresses": ownAddresses()})
 }
 
+// sayHello also tells how the backup is doing, for the phone's health page.
+func (c *Computer) sayHello(w http.ResponseWriter, _ *http.Request) {
+	check := c.config.read().Check
+	answer := map[string]any{"checkProblem": check.Problem}
+	if !check.At.IsZero() {
+		answer["checkedAt"] = check.At.UnixMilli()
+	}
+	sendJSON(w, answer)
+}
+
 func (c *Computer) sendSizes(w http.ResponseWriter, _ *http.Request) {
 	sizes, err := c.folder().mediaSizes()
 	if err != nil {
@@ -255,6 +282,7 @@ func (c *Computer) takeMedia(w http.ResponseWriter, r *http.Request) {
 		c.fail(w, "saving a file", err)
 		return
 	}
+	c.known.note(r.URL.Query().Get("name"), r.ContentLength)
 	if total == 0 {
 		c.noteChange()
 	}
@@ -349,10 +377,21 @@ func (c *Computer) finish(w http.ResponseWriter, _ *http.Request) {
 	c.problem = ""
 	isShrunk := c.isShrunk
 	c.mutex.Unlock()
+	go c.noteFiles()
 	if isShrunk {
 		return
 	}
 	go c.writePages()
+}
+
+func (c *Computer) noteFiles() {
+	there, err := c.folder().mediaSizes()
+	if err == nil {
+		err = c.known.addNew(there)
+	}
+	if err != nil {
+		log.Printf("noting the files: %v", err)
+	}
 }
 
 func (c *Computer) writePages() {

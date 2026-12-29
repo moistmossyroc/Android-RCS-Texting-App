@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.text.format.Formatter
 import android.view.View
+import app.rcstext.R
 import app.rcstext.app
 import app.rcstext.data.TRASH_DAYS
 import app.rcstext.notify.PictureTextJob
@@ -56,7 +57,7 @@ class SettingsActivity : Activity() {
         page.choice("Swipe Right", SwipeAction.entries, settings.swipeRight, { it.label }, "Pull a chat aside, then tap the button that appears.") { settings.swipeRight = it }
         page.choice("Swipe Left", SwipeAction.entries, settings.swipeLeft, { it.label }, "Delete doesn't ask. You can undo it, and it stays in the trash for $TRASH_DAYS days.") { settings.swipeLeft = it }
         page.addMore()
-        page.show()
+        page.show(pageToolbar(currentPalette(), "Settings", BarAction(R.drawable.ic_search, "Search Settings") { open(SettingsSearchActivity::class.java) }))
     }
 
     private fun SettingsPage.addMore() {
@@ -81,6 +82,8 @@ class SettingsActivity : Activity() {
         row("Connection and Permissions", summary = "Pairing with Google Messages, notification access, battery and the log.") {
             open(SetupActivity::class.java)
         }
+        row("Health", summary = "Whether messages come in on time, go out and are backed up, and the battery this app used.") { open(HealthActivity::class.java) }
+        row("Changed Settings", summary = "Everything that isn't as it came, with a way back.") { open(ChangedSettingsActivity::class.java) }
         val saved = row("Saved on This Phone", summary = "Counting") { open(SavedActivity::class.java) }
         row("Backup", summary = "To your home computer, a folder, or one file.") { open(BackupActivity::class.java) }
         val words = row("Find Words in Pictures", if (settings.readsPictures) "On" else "Off", "Counting") {

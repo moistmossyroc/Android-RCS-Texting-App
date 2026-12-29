@@ -83,8 +83,10 @@ enum class BubbleShape(val label: String, val radiusDp: Int, val hasTail: Boolea
     ROUND("Round", 20), SOFT("Soft", 12), SQUARE("Square", 4), ARROW("Arrow", 3, hasTail = true), ROUND_ARROW("Round arrow", 14, hasTail = true)
 }
 
-class AppSettings(context: Context) {
-    private val stored = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+class AppSettings private constructor(context: Context, file: String) {
+    constructor(context: Context) : this(context, IN_USE)
+
+    private val stored = context.getSharedPreferences(file, Context.MODE_PRIVATE)
 
     /** Goes up with every change, so a screen can tell whether it has to be drawn again. */
     @Volatile var version = 0
@@ -324,7 +326,7 @@ class AppSettings(context: Context) {
     var gradientLevel: GradientLevel
         get() = GradientLevel.entries[stored.getInt("gradient", GradientLevel.SOFT.ordinal)]
         set(value) { stored.edit().putInt("gradient", value.ordinal).apply(); gradientAmount = value.amount }
-    init { gradientAmount = gradientLevel.amount }
+    init { if (file == IN_USE) gradientAmount = gradientLevel.amount }
     /** Used with AvatarStyle.OWN. */
     var avatarOwnColor: Int
         get() = stored.getInt("avatar_own_color", 0).takeIf { it != 0 } ?: accentColor
@@ -657,7 +659,21 @@ class AppSettings(context: Context) {
         return BubbleColors(received, sent, textOn(received, true), sentText, sentRcs ?: sent, sentRcs?.let(::readableTextColor) ?: sentText)
     }
 
-    private companion object { const val SECOND_SIM_COLOR = 0xFF5E35B1.toInt(); const val BLACK = 0xFF000000.toInt() }
+    /** Back to how they came. */
+    fun forget(keys: List<String>) {
+        stored.edit().apply { keys.forEach(::remove) }.apply()
+        gradientAmount = gradientLevel.amount
+        followTime()
+    }
+
+    companion object {
+        private const val SECOND_SIM_COLOR = 0xFF5E35B1.toInt()
+        private const val BLACK = 0xFF000000.toInt()
+        private const val IN_USE = "settings"
+
+        /** As on the first day. Nothing is ever stored in it. */
+        fun untouched(context: Context) = AppSettings(context, "settings_untouched")
+    }
 
     fun avatarColor(conversationId: String, name: String): Int = contactColor(conversationId).takeIf { it != 0 } ?: when (avatarStyle) {
         AvatarStyle.COLORFUL -> colorFor(name, Palette.COLORS)

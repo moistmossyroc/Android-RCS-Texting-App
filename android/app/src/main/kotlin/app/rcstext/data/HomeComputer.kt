@@ -5,6 +5,7 @@ import app.rcstext.utils.fingerprintOf
 import app.rcstext.utils.pairingProof
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -19,6 +20,7 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
+import java.util.zip.GZIPOutputStream
 import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
@@ -96,7 +98,7 @@ private class OnlyThatComputer(private var expected: String?) : X509TrustManager
 private val ANY_NAME = object : HostnameVerifier { override fun verify(name: String?, session: SSLSession?) = true }
 
 /** Encrypted requests to one computer. */
-internal class ComputerLink(address: String, port: Int, fingerprint: String?, private val token: String = "") {
+internal class ComputerLink(val address: String, val port: Int, fingerprint: String?, private val token: String = "") {
     private val base = "https://${if (':' in address) "[$address]" else address}:$port"
     private val sockets = SSLContext.getInstance("TLS").apply { init(null, arrayOf(OnlyThatComputer(fingerprint)), null) }.socketFactory
 
@@ -121,10 +123,12 @@ internal class ComputerLink(address: String, port: Int, fingerprint: String?, pr
         inputStream.use { it.readBytes() }
     }
 
-    fun post(path: String, content: ByteArray = ByteArray(0)): String = open("POST", path).run {
+    fun post(path: String, content: ByteArray = ByteArray(0), isPacked: Boolean = false): String = open("POST", path).run {
+        val sent = if (isPacked) ByteArrayOutputStream().also { packed -> GZIPOutputStream(packed).use { it.write(content) } }.toByteArray() else content
+        if (isPacked) setRequestProperty("Content-Encoding", "gzip")
         doOutput = true
-        setFixedLengthStreamingMode(content.size)
-        outputStream.use { it.write(content) }
+        setFixedLengthStreamingMode(sent.size)
+        outputStream.use { it.write(sent) }
         check(this)
         inputStream.use { it.readBytes().decodeToString() }
     }

@@ -1,7 +1,11 @@
 package app.rcstext.ui
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.res.ColorStateList
+import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -26,6 +30,7 @@ class SettingsPage(private val activity: Activity, private val pageTitle: String
     private val settings = activity.app.settings
     private val palette = settings.palette(activity.resources.configuration)
     private val rows = activity.column()
+    private val byTitle = HashMap<String, View>()
 
     fun add(view: View) = rows.addView(view, LinearLayout.LayoutParams(MATCH, WRAP))
 
@@ -58,6 +63,7 @@ class SettingsPage(private val activity: Activity, private val pageTitle: String
                 setOnClickListener { onClick() }
             }
             if (onHold != null) setOnLongClickListener { onHold(); true }
+            byTitle.putIfAbsent(title, this)
         }, LinearLayout.LayoutParams(MATCH, WRAP))
         hint
     }
@@ -104,8 +110,24 @@ class SettingsPage(private val activity: Activity, private val pageTitle: String
         val toolbar = header ?: pageToolbar(palette, pageTitle)
         rows.setPadding(0, 0, 0, dp(24))
         // The id lets Android keep the scroll position when a change redraws the page.
-        setScreen(palette, toolbar, ScrollView(this).apply { id = R.id.settings_scroll; addView(rows) })
+        val scroll = ScrollView(this).apply { id = R.id.settings_scroll; addView(rows) }
+        setScreen(palette, toolbar, scroll)
+        takeWantedSetting()?.let(byTitle::get)?.let { pointOut(it, scroll) }
     }
+
+    /** For someone who came from the search: scrolls to the row and lights it up for a moment. */
+    private fun pointOut(row: View, scroll: ScrollView) = scroll.post {
+        scroll.scrollTo(0, (row.top - scroll.height / 3).coerceAtLeast(0))
+        val light = ColorDrawable(palette.accent)
+        row.foreground = light
+        ValueAnimator.ofInt(0, 110, 0, 110, 0).apply {
+            duration = 1_600
+            addUpdateListener { light.alpha = it.animatedValue as Int }
+            doAtEnd { row.foreground = null }
+        }.start()
+    }
+
+    private fun ValueAnimator.doAtEnd(action: () -> Unit) = addListener(object : AnimatorListenerAdapter() { override fun onAnimationEnd(animation: Animator) = action() })
 
     private companion object { const val EDGE_BUTTON_DP = 56 }
 
