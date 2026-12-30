@@ -32,7 +32,7 @@ class ComputerLook(private val context: Context) {
             .put("text", cssColor(palette.text)).put("dim", cssColor(palette.dimText))
             .put("accent", cssColor(palette.accent)).put("onAccent", cssColor(palette.onAccent)).put("onBar", cssColor(palette.onAccent))
             .put("bar", if (barsFade) fadingBarCss(barTones(barColorNow(palette.accent), palette.background, gradientAmount), palette.background) else barColors(palette.accent).joinToString(", ", "linear-gradient(90deg, ", ")") { cssColor(it) })
-            .put("radius", "${settings.bubbleShape.radiusDp}px")
+            .put("radius", "${settings.bubbleShape.radiusDp}px").put("hasTail", settings.bubbleShape.hasTail)
             .put("sims", JSONObject().also { colors -> sims.forEach { (sim, color) -> colors.put("${sim.id}", JSONArray(listOf(cssColor(color), cssColor(readableTextColor(color))))) } })
             .put("emojis", JSONArray(MessagePopup.REACTIONS.map(tone::applyTo)))
     }

@@ -62,6 +62,10 @@ button.quiet { background: var(--card); color: var(--text); }
 .message.in { align-items: flex-start; }
 .bubble { max-width: 72%; padding: 8px 14px; border-radius: var(--radius); background: var(--mine); color: var(--mine-text, var(--text)); overflow-wrap: anywhere; white-space: pre-wrap; }
 .in .bubble { background: var(--in, var(--accent)); color: var(--in-text, var(--on-accent)); }
+/* The same arrow as on the phone, see BubbleDrawable.kt. It overlaps the bubble by a pixel, so no seam shows. */
+.tails .bubble { position: relative; }
+.tails .bubble::after { position: absolute; right: -5px; bottom: calc(var(--radius) / 2 + 4px); width: 6px; height: 10px; background: inherit; clip-path: polygon(0 0, 100% 80%, 0 100%); content: ''; }
+.tails .in .bubble::after { right: auto; left: -5px; clip-path: polygon(100% 0, 0 80%, 100% 100%); }
 .message small { margin: 2px 6px; color: var(--dim); }
 .found .bubble { outline: 2px solid #64b5f6; outline-offset: 2px; }
 blockquote { margin: 0 0 6px; padding: 4px 10px; border-left: 3px solid; border-radius: 6px; background: #8883; font-size: 13px; }

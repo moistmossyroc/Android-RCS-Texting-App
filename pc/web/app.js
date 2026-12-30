@@ -425,6 +425,7 @@ async function loadLook() {
   const isLight = look.background ? look.isLight : matchMedia('(prefers-color-scheme: light)').matches;
   const hasWhiteText = (look.onBar ?? '#ffffff') === '#ffffff';
   document.documentElement.classList.toggle('tiles', !!look.tile);
+  document.documentElement.classList.toggle('tails', !!look.hasTail);
   document.documentElement.classList.toggle('soft', hasWhiteText !== isLight);
 }
 
