@@ -61,6 +61,8 @@ func run(dataDir, receiveAt, outsideAt string, isHidden bool) error {
 	if err != nil {
 		return err
 	}
+	computer.window = newWindowKeeper(config)
+	go computer.window.run()
 	open := func(chatID string) {
 		if chatID != "" {
 			computer.want(chatID)

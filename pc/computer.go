@@ -46,7 +46,8 @@ type Computer struct {
 	replies  *Replies
 	looks    *Looks
 	known    *KnownFiles
-	desktop  Desktop // nil in tests
+	desktop  Desktop       // nil in tests
+	window   *windowKeeper // nil in tests
 }
 
 // canDoAll is what a phone says that knows photos, new chats, reactions and reading. Before 0.42 it only knew plain texts.

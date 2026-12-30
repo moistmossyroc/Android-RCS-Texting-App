@@ -267,19 +267,7 @@ func fill(target []uint16, text string) {
 
 // showOpenWindow brings the window to the front if there is one.
 func showOpenWindow() bool {
-	var found uintptr
-	callback := windows.NewCallback(func(window windows.HWND, _ uintptr) uintptr {
-		class := make([]uint16, 64)
-		windows.GetClassName(window, &class[0], int32(len(class)))
-		title := make([]uint16, 200)
-		windowText.Call(uintptr(window), uintptr(unsafe.Pointer(&title[0])), uintptr(len(title)))
-		if windows.UTF16ToString(class) == "Chrome_WidgetWin_1" && isOurTitle(windows.UTF16ToString(title)) && windows.IsWindowVisible(window) {
-			found = uintptr(window)
-			return 0
-		}
-		return 1
-	})
-	windows.EnumWindows(callback, nil)
+	found := findWindow()
 	if found == 0 {
 		return false
 	}

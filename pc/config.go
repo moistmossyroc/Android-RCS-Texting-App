@@ -26,12 +26,13 @@ type Phone struct {
 }
 
 type settings struct {
-	Folder      string `json:"folder"`
-	Phone       *Phone `json:"phone,omitempty"`
-	Certificate []byte `json:"certificate"`
-	PrivateKey  []byte `json:"privateKey"`
-	Alerts      string `json:"alerts,omitempty"` // see alerts.go
-	Check       Check  `json:"check"`
+	Folder      string      `json:"folder"`
+	Phone       *Phone      `json:"phone,omitempty"`
+	Certificate []byte      `json:"certificate"`
+	PrivateKey  []byte      `json:"privateKey"`
+	Alerts      string      `json:"alerts,omitempty"` // see alerts.go
+	Check       Check       `json:"check"`
+	Window      WindowPlace `json:"window"`
 }
 
 // Config is what this program remembers. It lives in the Windows user's own folder.

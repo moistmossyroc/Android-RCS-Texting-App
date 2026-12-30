@@ -78,7 +78,13 @@ func (c *Computer) windowRoutes() http.Handler {
 	if err != nil {
 		panic(err) // the files are part of the program
 	}
-	routes.Handle("GET /", http.FileServerFS(files))
+	pages := http.FileServerFS(files)
+	routes.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" && c.window != nil {
+			c.window.pageLoaded()
+		}
+		pages.ServeHTTP(w, r)
+	})
 	routes.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
 		c.noteLooking(r.URL.Query().Get("looking"))
 		sendJSON(w, c.state())

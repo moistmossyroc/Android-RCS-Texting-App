@@ -41,6 +41,7 @@ chats and messages, and the trash, never leave the phone (`MessageStore.copyToSy
 ## The window
 - `outgoing.go`: files wait next to the settings, the phone fetches them (`GET /outgoing`) as `sent-<reply>-<n>`, and they go into `media/` here.
 - `looks.go`, `ComputerLook.kt`: colors, contact photos and the address book, sent when they change and only while Reply from the Computer is on.
+- `window_place_windows.go`: puts the window back where it was. Edge remembers that by address, and ours changes with every start.
 - `alerts.go`, `desktop_windows.go`: the icon next to the clock and Windows notifications. The phone decides what deserves one, so what is
   muted, quiet, blocked or spam there stays silent here.
 - `check.go`: once a month the newest messages are opened and `media/` is compared with what was there before. It only speaks up when something is wrong.
